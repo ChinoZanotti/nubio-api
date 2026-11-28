@@ -64,3 +64,21 @@ test('los de otra base, los viejos sin cifrar y otros archivos no se tocan (Case
     assert.ok(borrar.length > 0)
     assert.ok(borrar.every((n) => leerNombre(n)?.base === BASE))
 })
+
+test('las líneas propias de Neon (pg_attver) se reconocen, y nada más', async () => {
+    const { esLineaDeNeon } = await import('../utils/archivosBackup.js')
+    assert.ok(esLineaDeNeon('ALTER TABLE ONLY public.cuentas ALTER COLUMN id SET (pg_attver=51090256);'))
+    assert.ok(esLineaDeNeon('ALTER TABLE ONLY public.users ALTER COLUMN token_version SET (pg_attver=43074728);'))
+    assert.ok(!esLineaDeNeon('ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval(\'public.users_id_seq\'::regclass);'))
+    assert.ok(!esLineaDeNeon('CREATE TABLE public.cuentas ('))
+    // Un dato de una tabla (COPY, separado por tabulaciones) nunca coincide
+    assert.ok(!esLineaDeNeon('12\tALTER TABLE ONLY x ALTER COLUMN y SET (pg_attver=1);\totro'))
+})
+
+test('el filtro no saca nada dentro de los datos de un COPY (Case, B3)', async () => {
+    const { crearFiltroNeon } = await import('../utils/archivosBackup.js')
+    const filtro = crearFiltroNeon()
+    const linea = 'ALTER TABLE ONLY public.x ALTER COLUMN y SET (pg_attver=1);'
+    const sql = ['CREATE TABLE public.x (y text);', linea, 'COPY public.x (y) FROM stdin;', linea, '\\.', linea]
+    assert.deepEqual(sql.map(filtro), [true, false, true, true, true, false])
+})

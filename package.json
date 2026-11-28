@@ -19,7 +19,8 @@
     "suspender-cuenta": "node scripts/estado-cuenta.js suspender",
     "reactivar-cuenta": "node scripts/estado-cuenta.js reactivar",
     "operadores": "node scripts/operadores.js",
-    "borrar-cuenta": "node scripts/borrar-cuenta.js"
+    "borrar-cuenta": "node scripts/borrar-cuenta.js",
+    "restaurar-backup": "node scripts/restaurar-backup.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

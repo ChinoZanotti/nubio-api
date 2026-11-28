@@ -60,6 +60,35 @@ export function aBorrar(nombres, { base, diarios = 30, mensuales = 12, ahora = n
     return { borrar: validos.map((x) => x.n).filter((n) => !quedan.has(n)), futuros }
 }
 
+// Las líneas propias de Neon en un backup: Neon guarda en cada columna una
+// opción `pg_attver`, pg_dump la copia, y un PostgreSQL normal no la reconoce:
+// el CREATE TABLE que la trae falla entero. Se descubrió en la primera
+// restauración de prueba de un backup de producción (28/11/2026). En una rama
+// de Neon no hace falta sacarlas; en la PC, sí (scripts/restaurar-backup.js).
+// Se compara la línea entera: un dato de una tabla (en un COPY, separado por
+// tabulaciones) no puede tener esta forma exacta.
+const PG_ATTVER = /^ALTER TABLE ONLY [^\t]+ ALTER COLUMN [^\t]+ SET \(pg_attver=\d+\);$/
+export const esLineaDeNeon = (linea) => PG_ATTVER.test(linea)
+
+// Un filtro de líneas con memoria: dentro de los datos de un COPY (desde
+// "COPY ... FROM stdin;" hasta "\.") no saca nada, aunque una fila de una tabla
+// de una sola columna tuviera justo ese texto (Case, B3). Devuelve una función
+// que dice si cada línea se queda (true) o se saca (false).
+export function crearFiltroNeon() {
+    let enDatos = false
+    return (linea) => {
+        if (enDatos) {
+            if (linea === '\\.') enDatos = false
+            return true
+        }
+        if (/^COPY .+ FROM stdin;$/.test(linea)) {
+            enDatos = true
+            return true
+        }
+        return !esLineaDeNeon(linea)
+    }
+}
+
 // ¿Es un archivo cifrado por age para una clave pública (X25519), completo y
 // del tamaño esperado? Sin la clave privada no se puede saber si descifra
 // bien (eso lo prueba la restauración de cada mes), pero sí descartar un

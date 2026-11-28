@@ -136,34 +136,65 @@ Register-ScheduledTask -TaskName "Nubio backup" -Action $accion -Trigger $cuando
 
 ## 6. Restaurar
 
-**Nunca restaurar encima de producción a ciegas.** Primero en una base local, para mirar qué hay. Sin escribir la contraseña en el comando: así no queda en el historial de PowerShell; `psql` y `pg_restore` la piden.
+**Nunca restaurar encima de producción a ciegas.** Primero en una base local, para mirar qué hay.
 
-Si la PC se perdió, los backups están en Google Drive (`nubio-backups`): bajá el que necesites.
+### La prueba de cada mes: `npm run restaurar-backup`
 
-1. Poné la clave privada en un archivo temporal (copiala del gestor de contraseñas: la línea `AGE-SECRET-KEY-1...`), y guardá antes de cerrar el Bloc de notas:
-   ```powershell
-   notepad "$env:USERPROFILE\clave-backup-nubio.txt"
-   ```
-2. Descifrá el backup y restauralo en una base aparte:
-   ```powershell
-   age --decrypt -i "$env:USERPROFILE\clave-backup-nubio.txt" -o "$env:USERPROFILE\nubio-restore.dump" "C:\Users\cezan\Backups\nubio\nubio-<base>-aaaa-mm-dd_hhmmss.dump.age"
-   psql -h localhost -U postgres -c "CREATE DATABASE nubio_restore"
-   pg_restore --no-owner -h localhost -U postgres -d nubio_restore "$env:USERPROFILE\nubio-restore.dump"
-   ```
-3. Al terminar, borrá la clave, el descifrado y la base (son otra copia de los datos de los clientes), y vaciá el historial del portapapeles (`Win + V` → "Borrar todo").
-   ```powershell
-   Remove-Item "$env:USERPROFILE\clave-backup-nubio.txt", "$env:USERPROFILE\nubio-restore.dump"
-   psql -h localhost -U postgres -c "DROP DATABASE nubio_restore"
-   ```
+En **PowerShell o Windows Terminal** (en otras terminales, como Git Bash, la clave se vería en pantalla y el script no corre):
 
-**Probarlo una vez por mes:** un backup que nunca se restauró no se sabe si sirve. Es también la forma de comprobar que la clave privada guardada es la correcta: antes de descifrar, `age-keygen -y` sobre el archivo temporal tiene que dar la `age1...` de `backup.env`. **Una vez, hacelo con la clave copiada del papel**, no del gestor: así sabés que el papel sirve.
+```powershell
+cd C:\dev\nubio-api-produccion
+npm run restaurar-backup
+```
+
+Restaura el backup de producción más nuevo en una base aparte de esta PC (`nubio_restore`, en 127.0.0.1: producción no se toca nunca):
+1. Muestra qué backup eligió y de hace cuántas horas es. Nunca elige uno de la base local ni uno con fecha futura.
+2. Pide la clave privada: pegala o tipeala ahí. No se ve en pantalla y **no se escribe en ningún archivo**: se le pasa a `age` directamente. Comprueba que sea la pareja de la pública de `backup.env`; si no, lo dice y no sigue.
+3. Pide la contraseña de tu Postgres local (usuario `postgres`).
+4. Descifra y restaura **todo por tuberías**: ni el backup descifrado ni el SQL tocan el disco. Lo carga en una sola transacción (o entra todo o nada) con un rol sin superusuario, `nubio_restaurador`, dueño solo de esa base. Muestra cuántas cuentas, usuarios, marcas, alertas y marcas de boletín tiene.
+5. Borra la base de prueba. Termina con `la prueba salió bien`. Si algo falla, dice `La restauración FALLÓ` y por qué: nunca dice que salió bien si no salió.
+
+- Si pegaste la clave desde el portapapeles, vacialo: `Win + V` → "Borrar todo".
+- Otro backup (por ejemplo, uno bajado de Google Drive): `npm run restaurar-backup -- --archivo="C:\ruta\nubio-....dump.age"` (con `=`).
+- Para mirar la base restaurada antes de borrarla: `-- --conservar`. Al terminar, borrala (el script dice cómo): es otra copia de los datos de los clientes.
+- Si ya existe una base `nubio_restore` en la PC, la reemplaza. Si cortás a mitad (Ctrl+C, cerrar la ventana), puede quedar la base: la próxima corrida la reemplaza.
+- **Una vez, hacela con la clave copiada del papel**, no del gestor: así sabés que el papel sirve.
+
+**Por qué no alcanza con `pg_restore`** (descubierto en la primera prueba, el 28/11/2026): Neon guarda en cada columna una opción propia, `pg_attver`, y `pg_dump` la copia al backup. Un PostgreSQL normal no la reconoce, y cada `CREATE TABLE` que la trae falla entero: un `pg_restore` directo deja la base casi vacía. El script saca esas líneas (`crearFiltroNeon` en `utils/archivosBackup.js`; nunca dentro de los datos de una tabla). **Los datos del backup están completos**: es solo esa línea de configuración.
+
+**Por qué con un rol sin superusuario** (revisión de Case): `age` cifra, pero no garantiza quién cifró. La clave pública no es secreta: con ella cualquiera puede armar un `.dump.age` que se descifra bien con tu privada. Restaurado como superusuario, un backup así podría ejecutar programas en tu PC (`COPY ... PROGRAM`, funciones en C). Como dueño de una sola base, no puede. Igual: **no restaures un archivo que no salió de tu `npm run backup`**.
+
+### A mano (si no se puede usar el script)
+
+Prefiero el script: a mano, la clave y el backup descifrado pasan por el disco y se restaura como superusuario. Si hace falta, en PowerShell, con `$PG = "C:\Program Files\PostgreSQL\18\bin"` y todo dentro de `$env:USERPROFILE\.nubio`:
+
+```powershell
+$T = "$env:USERPROFILE\.nubio\restaurar"; New-Item -ItemType Directory -Force $T | Out-Null
+notepad "$T\clave.txt"                                     # pegá la clave y GUARDÁ antes de cerrar
+age-keygen -y "$T\clave.txt"                                # tiene que dar la age1... de backup.env
+age --decrypt -i "$T\clave.txt" -o "$T\backup.dump" "$env:USERPROFILE\Backups\nubio\nubio-<base>-aaaa-mm-dd_hhmmss.dump.age"
+Remove-Item "$T\clave.txt"
+& "$PG\pg_restore.exe" --no-owner --no-privileges -f "$T\backup.sql" "$T\backup.dump"
+$lineas = [IO.File]::ReadAllLines("$T\backup.sql") | Where-Object { $_ -notmatch '^ALTER TABLE ONLY .+ SET \(pg_attver=\d+\);$' }
+[IO.File]::WriteAllLines("$T\limpio.sql", $lineas, (New-Object Text.UTF8Encoding $false))
+& "$PG\psql.exe" -h localhost -U postgres -c "CREATE DATABASE nubio_restore"
+& "$PG\psql.exe" -X -1 -v ON_ERROR_STOP=1 -q -h localhost -U postgres -d nubio_restore -f "$T\limpio.sql"
+```
+
+El filtro saca solo las líneas enteras de `pg_attver` (con `^` y `$`). El archivo limpio se escribe en UTF-8 sin la marca que PowerShell agrega al principio, para que `psql` lo lea bien. Al terminar, borrá todo (son otra copia de los datos de los clientes) y vaciá el portapapeles:
+
+```powershell
+Remove-Item -Recurse "$env:USERPROFILE\.nubio\restaurar"
+& "$PG\psql.exe" -h localhost -U postgres -c "DROP DATABASE nubio_restore"
+```
+
+### Restaurar producción
+
+Volcar producción entera desde un backup es el último recurso, y se hace en **Neon, con una rama nueva**: restaurar ahí (en Neon las líneas de `pg_attver` se aceptan, no hace falta sacarlas), comprobar, y recién después apuntar `DATABASE_URL` a la rama. Una sola tabla: `--table=alertas` (por ejemplo) en `pg_restore`.
 
 **Una copia fuera de línea cada mes** (recomendado, Case, M3): Google Drive sincroniza también los borrados, así que un error o un programa malicioso que borre la carpeta los borra también en la nube (quedan 30 días en la papelera de Drive). Copiá el backup más nuevo a un pendrive que guardes en otro lado: está cifrado, no pasa nada si se pierde.
 
-- Una sola tabla: agregar `--table=alertas` (por ejemplo).
-- Volcar producción entera desde un backup es el último recurso, y se hace en Neon con una rama nueva: restaurar ahí, comprobar, y recién después apuntar `DATABASE_URL` a la rama.
-
-Probado en noviembre de 2026: backup de la base local y restauración en una base aparte, con las mismas filas en `users`, `marcas`, `boletin_marcas` (14.008) y `alertas`. Contra Neon, el backup funciona con `verify-full`.
+**Probado:** el 28/11/2026, el backup de producción de ese día (descifrado con la clave guardada y restaurado en la PC sacando las líneas de `pg_attver`): 2 cuentas, 1.060 marcas, 2.172 alertas, 14.301 marcas de boletín. Antes solo se había probado con un backup de la base local, que no tiene esas líneas: por eso no se había visto el problema.
 
 ## Cuidados
 
