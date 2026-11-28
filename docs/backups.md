@@ -1,6 +1,6 @@
 # Backups de la base de producción
 
-`npm run backup` (`scripts/backup.js`) hace un `pg_dump` de Neon y lo guarda comprimido en una carpeta local. Comprueba que el archivo se pueda leer (`pg_restore --list`) y conserva los últimos 30.
+`npm run backup` (`scripts/backup.js`) hace un `pg_dump` de Neon, comprueba que se pueda leer (`pg_restore --list`), lo **cifra con `age`** y borra la versión sin cifrar. Después copia el cifrado a una carpeta de **Google Drive**, fuera de la PC. Conserva, en las dos carpetas, los últimos 30 y el primero de cada mes durante 12 meses (desde el 28/11/2026; antes eran `.dump` sin cifrar, solo en la PC).
 
 **Por qué:** el plan gratis de Neon solo permite volver atrás unas horas. Si se borra algo y nadie lo nota en el día, no se puede recuperar.
 
@@ -33,7 +33,45 @@ El backup NO usa la misma URL que la API: esa es la del dueño de la base, que p
    ```
    Tiene que dar `permission denied for table alertas`.
 
-## 2. Configuración (una sola vez)
+## 2. Antes de empezar: cifrado del disco y cuenta de Google (una sola vez)
+
+- **Cifrado del dispositivo** (Configuración → Privacidad y seguridad → Cifrado del dispositivo): tiene que estar activo. Mientras corre el backup, el dump sin cifrar pasa unos minutos por el disco, y los archivos borrados se pueden recuperar con herramientas si alguien se lleva la PC. Con el disco cifrado, no. Windows 11 Home lo trae solo si el equipo lo soporta: si no aparece la opción, avisá.
+- **Verificación en dos pasos en la cuenta de Google** donde van los backups: quien entre a esa cuenta no puede leerlos (están cifrados), pero sí borrarlos.
+
+## 3. Las claves de age (una sola vez)
+
+Los backups se cifran con [age](https://age-encryption.org), con un par de claves:
+- **La pública** (`age1...`) queda en la PC, en `backup.env`. Sirve para cifrar, no para descifrar: la tarea programada cifra sola sin tener ningún secreto.
+- **La privada** (`AGE-SECRET-KEY-1...`) NO queda en la PC. Sin ella, nadie puede abrir los backups, ni siquiera quien entre a esta computadora o a la cuenta de Google. Tampoco vos: **si se pierde, los backups no se pueden restaurar.**
+
+1. Instalar age (si todavía no está):
+   ```powershell
+   winget install FiloSottile.age
+   ```
+   Cerrá y volvé a abrir PowerShell, y probá `age --version`. Anotá en qué carpeta quedó, para `AGE_BIN` (paso 4):
+   ```powershell
+   Split-Path (Get-Command age).Source
+   ```
+2. Generar las claves en un archivo temporal, **una sola vez** (si lo corrés de nuevo, es otro par):
+   ```powershell
+   age-keygen -o "$env:USERPROFILE\clave-backup-nubio.txt"
+   ```
+   Imprime `Public key: age1...`: esa es la pública, para `backup.env` (paso 4).
+3. Abrí el archivo (`notepad "$env:USERPROFILE\clave-backup-nubio.txt"`) y guardá la línea `AGE-SECRET-KEY-1...` en **dos lugares fuera de la PC**:
+   - tu gestor de contraseñas, como nota segura ("Clave privada de los backups de Nubio");
+   - impresa en papel, en un lugar seguro: si se pierde el gestor, es lo único que queda.
+4. **Comprobá que lo guardado es la pareja de la pública** (Case, A2): si la privada guardada no corresponde a la pública de `backup.env`, todos los backups salen "bien" y no se pueden abrir nunca. Pegá en el archivo lo que guardaste en el gestor (reemplazando lo que había), guardá, y corré:
+   ```powershell
+   age-keygen -y "$env:USERPROFILE\clave-backup-nubio.txt"
+   ```
+   Tiene que imprimir exactamente la misma `age1...` del paso 2. Si no, algo se copió mal: volvé a copiarla.
+5. Borrá el archivo de la PC, sin pasar por la papelera, y vaciá el historial del portapapeles (la clave pasó por ahí): `Win + V` → "Borrar todo".
+   ```powershell
+   Remove-Item "$env:USERPROFILE\clave-backup-nubio.txt"
+   ```
+   Si el Bloc de notas te pregunta al cerrarlo, guardá antes de borrar: si se cierra sin guardar, puede conservar el texto para la próxima vez que lo abras.
+
+## 4. Configuración (una sola vez)
 
 La URL lleva la contraseña: va en un archivo **fuera del repo**, nunca en el `.env` del proyecto.
 
@@ -49,13 +87,20 @@ Contenido:
 ```
 BACKUP_DATABASE_URL=postgresql://nubio_backup:...   # la del paso 1, NO la de Render
 BACKUP_DIR=C:\Users\cezan\Backups\nubio
+BACKUP_AGE_DESTINATARIO=age1...                     # la clave PÚBLICA del paso 3
+BACKUP_COPIA_DIR=G:\Mi unidad\nubio-backups          # una carpeta de Google Drive (la de tu PC)
+PG_BIN=C:\Program Files\PostgreSQL\18\bin
+AGE_BIN=C:\...\age                                  # la carpeta que anotaste en el paso 3
 ```
 
+- `BACKUP_COPIA_DIR` es la carpeta que **Google Drive para escritorio** sincroniza (por defecto, la unidad `G:\Mi unidad`). El script copia ahí cada backup cifrado, y Google Drive lo sube solo. Si un día Google Drive no está abierto, el backup local se hace igual, el log lo avisa y la próxima corrida copia los que falten. Que sea una carpeta **solo para esto** y no compartida con nadie.
+- `PG_BIN` y `AGE_BIN` con la ruta completa (Case, B4): sin ellas, Windows busca el programa también en la carpeta actual.
+- Sin `BACKUP_AGE_DESTINATARIO` el script no hace el backup: un backup sin cifrar es justo lo que se quiere evitar.
 - La URL puede ser la del pooler (`-pooler` en el host): el script la cambia sola a la conexión directa, que es la que Neon recomienda para `pg_dump`.
 - La conexión va cifrada y con el certificado verificado (`verify-full`), igual que la API. Sin TLS solo acepta una base en esta misma máquina (`localhost`), para probar.
 - `BACKUP_DIR` tiene que estar dentro de tu carpeta de usuario (`C:\Users\...`): ahí solo tu cuenta de Windows puede leer. El script se niega a guardar en otro lado.
 - Si algo de la configuración está mal (`BACKUP_CONSERVAR` que no es un entero, URL mal escrita), corta sin conectarse ni borrar nada, y el mensaje no muestra la contraseña.
-- Opcionales: `BACKUP_CONSERVAR=30` (cuántos guardar, entero de 1 en adelante) y `PG_BIN=C:\Program Files\PostgreSQL\18\bin` (si `pg_dump` no está en el PATH).
+- Opcionales: `BACKUP_CONSERVAR=30` (cuántos diarios guardar, entero de 1 en adelante) y `BACKUP_MENSUALES=12` (cuántos meses guardar el primero del mes).
 
 Probarlo a mano:
 
@@ -64,9 +109,13 @@ cd C:\dev\nubio-api-produccion
 npm run backup
 ```
 
-Tiene que terminar con `Listo: ...nubio-aaaa-mm-dd_hhmmss.dump (x MB, n tablas con datos)`: hoy son 6 (`cuentas`, `users`, `login`, `marcas`, `alertas`, `boletin_marcas`).
+Tiene que decir `Listo: ...nubio-<base>-aaaa-mm-dd_hhmmss.dump.age (x MB, n tablas con datos, cifrado con age)`, `Copiado afuera: ...` y `Terminado ...` sin avisos. La primera vez, además, cifra los `.dump` viejos de la carpeta y borra las versiones sin cifrar (`Cifrado y borrado el original: ...`).
 
-## 3. Programarlo (Programador de tareas de Windows)
+**Cómo se llaman:** `nubio-<base>-aaaa-mm-dd_hhmmss.dump.age`, donde `<base>` es el proyecto de Neon (`ep-...`), o `local` si es la base de esta PC. Así los backups de una prueba nunca se mezclan con los de producción.
+
+**Qué se conserva:** los últimos 30 y el primero de cada mes durante 12 meses, en la PC y en Google Drive (la misma cuenta, aplicada a las dos carpetas juntas). Nunca se borra el de la corrida actual. Si la rotación quiere borrar más de 5 de una vez (con uno por día, lo normal es 0, 1 o 2), no borra nada y avisa: algo raro pasa en las carpetas. Los backups con fecha futura no cuentan ni se borran, y el script avisa (¿la hora de la PC está bien? ¿alguien copió archivos?).
+
+## 5. Programarlo (Programador de tareas de Windows)
 
 PowerShell, una sola vez:
 
@@ -81,21 +130,33 @@ Register-ScheduledTask -TaskName "Nubio backup" -Action $accion -Trigger $cuando
 - Correrlo ya, para probar: `Start-ScheduledTask -TaskName "Nubio backup"`, y después mirar `$env:USERPROFILE\.nubio\backup.log`.
 - Borrar la tarea: `Unregister-ScheduledTask -TaskName "Nubio backup"`.
 - Corre el script que haya en `C:\dev\nubio-api-produccion` en ese momento: la copia del repo que está siempre en `main` (ver `importar-boletines.md`). No desde `C:\dev\nubio-api`, que puede estar en otra rama con cambios a medias.
+- **Nadie avisa si falla:** el Programador de tareas no manda nada. Mirá `backup.log` cada tanto (busca "ATENCIÓN" o "No se pudo"), o revisá que en Google Drive haya un backup de ayer. Un aviso automático cuando falta el backup del día está en las tareas pendientes.
 
-## 4. Restaurar
+## 6. Restaurar
 
 **Nunca restaurar encima de producción a ciegas.** Primero en una base local, para mirar qué hay. Sin escribir la contraseña en el comando: así no queda en el historial de PowerShell; `psql` y `pg_restore` la piden.
 
-```powershell
-psql -h localhost -U postgres -c "CREATE DATABASE nubio_restore"
-pg_restore --no-owner -h localhost -U postgres -d nubio_restore "C:\Users\cezan\Backups\nubio\nubio-aaaa-mm-dd_hhmmss.dump"
-```
+Si la PC se perdió, los backups están en Google Drive (`nubio-backups`): bajá el que necesites.
 
-Al terminar, borrarla: es otra copia de los datos de los clientes.
+1. Poné la clave privada en un archivo temporal (copiala del gestor de contraseñas: la línea `AGE-SECRET-KEY-1...`), y guardá antes de cerrar el Bloc de notas:
+   ```powershell
+   notepad "$env:USERPROFILE\clave-backup-nubio.txt"
+   ```
+2. Descifrá el backup y restauralo en una base aparte:
+   ```powershell
+   age --decrypt -i "$env:USERPROFILE\clave-backup-nubio.txt" -o "$env:USERPROFILE\nubio-restore.dump" "C:\Users\cezan\Backups\nubio\nubio-<base>-aaaa-mm-dd_hhmmss.dump.age"
+   psql -h localhost -U postgres -c "CREATE DATABASE nubio_restore"
+   pg_restore --no-owner -h localhost -U postgres -d nubio_restore "$env:USERPROFILE\nubio-restore.dump"
+   ```
+3. Al terminar, borrá la clave, el descifrado y la base (son otra copia de los datos de los clientes), y vaciá el historial del portapapeles (`Win + V` → "Borrar todo").
+   ```powershell
+   Remove-Item "$env:USERPROFILE\clave-backup-nubio.txt", "$env:USERPROFILE\nubio-restore.dump"
+   psql -h localhost -U postgres -c "DROP DATABASE nubio_restore"
+   ```
 
-```powershell
-psql -h localhost -U postgres -c "DROP DATABASE nubio_restore"
-```
+**Probarlo una vez por mes:** un backup que nunca se restauró no se sabe si sirve. Es también la forma de comprobar que la clave privada guardada es la correcta: antes de descifrar, `age-keygen -y` sobre el archivo temporal tiene que dar la `age1...` de `backup.env`. **Una vez, hacelo con la clave copiada del papel**, no del gestor: así sabés que el papel sirve.
+
+**Una copia fuera de línea cada mes** (recomendado, Case, M3): Google Drive sincroniza también los borrados, así que un error o un programa malicioso que borre la carpeta los borra también en la nube (quedan 30 días en la papelera de Drive). Copiá el backup más nuevo a un pendrive que guardes en otro lado: está cifrado, no pasa nada si se pierde.
 
 - Una sola tabla: agregar `--table=alertas` (por ejemplo).
 - Volcar producción entera desde un backup es el último recurso, y se hace en Neon con una rama nueva: restaurar ahí, comprobar, y recién después apuntar `DATABASE_URL` a la rama.
@@ -104,6 +165,11 @@ Probado en noviembre de 2026: backup de la base local y restauración en una bas
 
 ## Cuidados
 
-- Los `.dump` tienen datos de clientes del estudio y los hashes de las contraseñas, **sin cifrar**. No subirlos a git, no compartirlos y no ponerlos en una carpeta sincronizada con la nube (OneDrive, Drive): quien entre a esa cuenta tendría toda la base.
-- Si la computadora se rompe o se pierde, se pierden los backups locales. Para tener una copia afuera hay que cifrarlos antes (por ejemplo con `age`, con la clave guardada fuera de la PC). Pendiente (revisión de Case del backup, M4).
-- Si un backup se corta a la mitad, queda un `.dump.parcial`. El script lo borra en una corrida posterior (los de más de un día).
+- **La clave privada es lo único que abre los backups.** Nunca en la PC, en el repo ni en Google Drive. Si se pierde, se pierden todos los backups; si alguien la consigue, puede leer todos los que tenga a mano.
+- **Si sospechás que se filtró:** generá un par nuevo (paso 3) y cambiá la pública en `backup.env`. Los backups viejos siguen abriéndose con la clave vieja: o se borran (de la PC, de Google Drive y de su papelera, y del pendrive), o se descifran con la vieja y se vuelven a cifrar con la nueva, uno por uno, para no perder el historial.
+- **Un solo punto de pérdida:** todo depende de una clave. Si algún día otra persona de confianza tiene que poder restaurar sin vos, age acepta cifrar para dos claves públicas a la vez (la otra privada la guarda esa persona). El costo: una persona más puede leer todos los backups. Hoy no se usa.
+- Un `.dump` **descifrado** (al restaurar) tiene los datos de los clientes y los hashes de las contraseñas sin protección: no lo subas a ningún lado y borralo al terminar.
+- Mientras corre el backup, la versión sin cifrar está en `BACKUP_DIR` (`.dump.parcial`, dentro de tu carpeta de usuario) unos minutos: lo que tarda `pg_dump` y cifrarlo. Si la corrida se corta a la mitad (se apaga la PC), queda ahí hasta la corrida siguiente, que lo borra al arrancar. Un archivo borrado se puede recuperar con herramientas si alguien se lleva la PC: por eso el cifrado del dispositivo (paso 2).
+- **Qué ve Google:** los nombres (con la fecha y la hora de cada backup) y los tamaños (cómo crece la base). No el contenido.
+- **Una cuenta borrada sigue en los backups** hasta 12 meses (más 30 días en la papelera de Drive). Va en la política de privacidad.
+- Un backup restaurado en una base local deja rastros en el disco de esa base: borrala al terminar y que el disco esté cifrado.

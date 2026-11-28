@@ -22,7 +22,7 @@
 // Con DATABASE_URL de Neon solo para este comando, y después
 // `Remove-Item Env:DATABASE_URL`.
 import 'dotenv/config'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -31,6 +31,7 @@ import { crearDb } from '../db.js'
 import { revisarRepo, esBaseLocal } from '../utils/repoDeployado.js'
 import { borrarCuenta, contenidoDeCuenta } from '../services/borrarCuenta.js'
 import { ORIGEN } from '../services/auditoria.js'
+import { baseDeHost, estaCifrado, leerNombre } from '../utils/archivosBackup.js'
 
 const HORAS_BACKUP = 2
 const arg = (nombre) => process.argv.find((a) => a.startsWith(`--${nombre}=`))?.split('=').slice(1).join('=')
@@ -48,25 +49,26 @@ const cuentaId = Number(textoCuenta)
 // "carlos@estudio.com" → "c***@estudio.com": alcanza para reconocerlo (B6)
 const enmascarar = (email) => (email ? email.replace(/^(.)[^@]*/, '$1***') : '(sin usuario)')
 const resumen = (c) => `${c.usuarios} usuario(s), ${c.marcas} marca(s), ${c.alertas} alerta(s), ${c.pagos} pago(s), ${c.notas} nota(s), ${c.links} link(s) de acceso`
-// El proyecto de Neon de un host: "ep-algo-123456-pooler.c-2..." → "ep-algo-123456"
-const proyecto = (host) => host.split('.')[0].replace(/-pooler$/, '')
-
-// El backup más nuevo de la carpeta de backups, si es de esta base.
-// Devuelve un problema (texto) o null.
+// El backup más nuevo de ESTA base en la carpeta de backups. Devuelve un
+// problema (texto) o null. La fecha sale del NOMBRE (cuándo se hizo), no de la
+// fecha del archivo: un backup viejo bajado de Google Drive para probar una
+// restauración tiene la fecha de hoy (Case, M5 de la revisión del cifrado).
+// Y tiene que ser de esta base (va en el nombre) y estar bien cifrado.
 function revisarBackup(host) {
     const archivoConfig = process.env.NUBIO_BACKUP_ENV ?? join(homedir(), '.nubio', 'backup.env')
     // Se lee sin cargarlo en el entorno: tiene la contraseña del rol de backup
     const config = existsSync(archivoConfig) ? dotenv.parse(readFileSync(archivoConfig)) : {}
-    let hostBackup
-    try { hostBackup = new URL(config.BACKUP_DATABASE_URL ?? '').hostname } catch { hostBackup = null }
-    if (!hostBackup) return `no encontré la configuración de los backups (${archivoConfig})`
-    if (proyecto(hostBackup) !== proyecto(host)) return 'los backups son de otra base que esta'
     const carpeta = resolve(config.BACKUP_DIR ?? join(homedir(), 'Backups', 'nubio'))
-    const dumps = existsSync(carpeta) ? readdirSync(carpeta).filter((f) => /^nubio-.*\.dump$/.test(f)) : []
-    const masNuevo = Math.max(0, ...dumps.map((f) => statSync(join(carpeta, f)).mtimeMs))
-    const horas = (Date.now() - masNuevo) / 3_600_000
-    if (!masNuevo) return `no hay backups en ${carpeta}`
-    if (horas > HORAS_BACKUP) return `el backup más nuevo es de hace ${Math.floor(horas)} horas`
+    const base = baseDeHost(host)
+    const ahora = Date.now()
+    const deEstaBase = (existsSync(carpeta) ? readdirSync(carpeta) : [])
+        .map((f) => ({ f, l: leerNombre(f) }))
+        .filter((x) => x.l && x.l.base === base && x.l.fecha.getTime() <= ahora + 60_000)
+        .sort((a, b) => b.l.fecha - a.l.fecha)
+    const masNuevo = deEstaBase.find((x) => estaCifrado(join(carpeta, x.f)))
+    if (!masNuevo) return `no hay backups cifrados de esta base en ${carpeta}`
+    const horas = (ahora - masNuevo.l.fecha.getTime()) / 3_600_000
+    if (horas > HORAS_BACKUP) return `el backup más nuevo de esta base es de hace ${Math.floor(horas)} horas`
     return null
 }
 
