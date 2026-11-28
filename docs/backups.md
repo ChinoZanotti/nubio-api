@@ -122,11 +122,13 @@ PowerShell, una sola vez:
 ```powershell
 $accion = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '/c "cd /d C:\dev\nubio-api-produccion && npm run backup >> %USERPROFILE%\.nubio\backup.log 2>&1"'
 $cuando = New-ScheduledTaskTrigger -Daily -At 13:00
-$opciones = New-ScheduledTaskSettingsSet -StartWhenAvailable
+$opciones = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName "Nubio backup" -Action $accion -Trigger $cuando -Settings $opciones
 ```
 
 - Corre todos los días a las 13:00. `-StartWhenAvailable` hace que, si a esa hora la computadora estaba apagada, corra apenas se prenda.
+- `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`: que corra también con la notebook a batería. Por defecto Windows NO inicia la tarea si el equipo no está enchufado, y la deja "En cola" sin avisar: el 28/11/2026 no hubo backup a las 13:00 por eso.
+- Para corregir una tarea ya creada: `$s = (Get-ScheduledTask -TaskName "Nubio backup").Settings; $s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; Set-ScheduledTask -TaskName "Nubio backup" -Settings $s`.
 - Correrlo ya, para probar: `Start-ScheduledTask -TaskName "Nubio backup"`, y después mirar `$env:USERPROFILE\.nubio\backup.log`.
 - Borrar la tarea: `Unregister-ScheduledTask -TaskName "Nubio backup"`.
 - Corre el script que haya en `C:\dev\nubio-api-produccion` en ese momento: la copia del repo que está siempre en `main` (ver `importar-boletines.md`). No desde `C:\dev\nubio-api`, que puede estar en otra rama con cambios a medias.
