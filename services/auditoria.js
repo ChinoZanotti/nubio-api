@@ -18,7 +18,8 @@
 import { hostname } from 'node:os'
 import { registrarEvento } from '../utils/eventos.js'
 
-export const ORIGEN = { panel: 'panel', script: 'script' }
+// 'app': lo que pide el propio cliente desde la app (restablecer la contraseña; sql/018)
+export const ORIGEN = { panel: 'panel', script: 'script', app: 'app' }
 
 export async function registrarAuditoria(dbOTrx, { operadorId = null, origen, accion, cuentaId = null, detalle = {}, ip = null }) {
     const completo = origen === ORIGEN.script ? { ...detalle, equipo: hostname() } : detalle

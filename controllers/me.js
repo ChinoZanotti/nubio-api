@@ -5,6 +5,7 @@ import { registrarEvento } from '../utils/eventos.js'
 import { COSTO_BCRYPT } from './register.js'
 import { firmarToken } from '../utils/token.js'
 import { recordar } from '../utils/versionToken.js'
+import { avisarPasswordCambiada } from '../services/linksPorCorreo.js'
 
 // Columnas que se le devuelven al cliente. Explícitas, como en signin: con
 // select('*') o returning('*') cualquier columna nueva de users saldría sola.
@@ -152,6 +153,10 @@ export const handleCambiarPassword = async (req, res, db, bcrypt) => {
         registrarEvento('password_cambiada', { email: user.email, ip: req.ip, usuario: req.userId, cuenta_id: req.cuentaId })
         // Token nuevo para la sesión que hizo el cambio: es la única que sigue.
         res.json({ ok: true, token: firmarToken(req.userId, tokenVersion) })
+        // Aviso por correo (Case, B9 de los correos): quien robe una sesión y
+        // sepa la contraseña no puede cambiarla sin que la dueña se entere
+        avisarPasswordCambiada(db, { email: user.email, name: user.name }, 'mi_cuenta')
+            .catch((err) => registrarError('Correo password_cambiada', err))
     } catch (err) {
         registrarError('POST /me/password', err)
         res.status(500).json({ error: 'No se pudo cambiar la contraseña.' })

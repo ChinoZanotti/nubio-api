@@ -6,7 +6,7 @@ import { handleRegister } from './controllers/register.js'
 import { handleSignin } from './controllers/signin.js'
 import { handleMe, handleUpdateMe, handleCambiarPassword } from './controllers/me.js'
 import { crearRequireAuth } from './middleware/requireAuth.js'
-import { limitadorActivacionCuenta, limitadorLogin, limitadorRegistro, limitadorGeneral, limitadorUsuario, limitadorImportacion, limitadorBoletines, limitadorBoletinesSesion, limitadorCambioPassword, limitadorEscrituraMarcas } from './middleware/rateLimit.js'
+import { limitadorActivacionCuenta, limitadorOlvidoIp, limitadorOlvidoCorreo, limitadorLogin, limitadorRegistro, limitadorGeneral, limitadorUsuario, limitadorImportacion, limitadorBoletines, limitadorBoletinesSesion, limitadorCambioPassword, limitadorEscrituraMarcas } from './middleware/rateLimit.js'
 import { crearLimiteSimultaneo } from './middleware/simultaneos.js'
 import { corsPorRuta, helmetNubio, panelConfigurado, origenesSeSolapan } from './middleware/seguridad.js'
 import { configuracionTokenOperadorOk } from './utils/tokenOperador.js'
@@ -19,6 +19,9 @@ import { handleGetMarcas, handleCreateMarca, handleCreateMarcasBulk, handleUpdat
 import { handleBuscarBoletinMarcas } from './controllers/boletines.js'
 import { handleGetAlertas, handleResumenAlertas, handleUpdateAlerta } from './controllers/alertas.js'
 import { handleCuotaCliente } from './controllers/cuota.js'
+import { handleOlvidePassword } from './controllers/olvidePassword.js'
+import { programarAvisosCuota } from './services/avisosCuota.js'
+import { correoConfigurado, modoConsola } from './services/correo.js'
 
 // Sin JWT_SECRET no se pueden firmar ni verificar tokens: cortamos al arrancar.
 verificarConfiguracion()
@@ -166,6 +169,8 @@ if (conPanel) {
     app.use('/activar-cuenta', sinCache)
     app.post('/activar-cuenta/ver', limitadorActivacionCuenta, (req, res) => handleVerActivacionCuenta(req, res, db))
     app.post('/activar-cuenta', limitadorActivacionCuenta, (req, res) => handleActivarCuenta(req, res, db, bcrypt))
+    // "Olvidé mi contraseña" (correos): el link usa la misma clave que los de activación
+    app.post('/olvide-password', sinCache, limitadorOlvidoIp, limitadorOlvidoCorreo, (req, res) => handleOlvidePassword(req, res, db))
 }
 
 // --- Al final, siempre: lo que no atendió ninguna ruta ---
@@ -176,4 +181,9 @@ const PORT = process.env.PORT || 3000
 
 app.listen(PORT, () => {
     console.log(`App is running on port ${PORT}`)
+    console.log(`Correos: ${correoConfigurado() ? 'con Resend' : modoConsola() ? 'se escriben en la consola (CORREO_CONSOLA=si)' : 'APAGADOS: falta RESEND_API_KEY'}`)
 })
+
+// Aviso de cuota por correo (services/avisosCuota.js): cada 6 horas, de 8 a 20
+// de Paraguay. Solo con el panel (es donde se registran los pagos).
+if (conPanel && process.env.AVISOS_CUOTA !== 'no') programarAvisosCuota(db)

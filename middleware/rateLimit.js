@@ -1,5 +1,6 @@
 import { rateLimit } from 'express-rate-limit'
-import { registrarEvento } from '../utils/eventos.js'
+import { registrarEvento, codigoDeCuenta } from '../utils/eventos.js'
+import { normalizarEmail } from '../utils/authValidation.js'
 
 // Rate limiting: cuenta cuántos pedidos hace cada IP en una ventana de tiempo y,
 // si se pasa, responde 429 (Too Many Requests) sin llegar al controlador.
@@ -254,6 +255,33 @@ export const limitadorPagos = limitador('pagos', {
     limit: 60,
     keyGenerator: (req) => `operador:${req.operadorId}`,
     message: { error: 'Registraste o anulaste muchos pagos en la última hora. Esperá un rato y volvé a probar.' },
+})
+
+// Los correos que manda el panel (link de activación, restablecer), por
+// operador: 20 por hora. Una sesión robada no puede llenarle la casilla a los
+// clientes ni gastar el cupo diario de correos.
+export const limitadorCorreosPanel = limitador('correos_panel', {
+    windowMs: UNA_HORA,
+    limit: 20,
+    keyGenerator: (req) => `operador:${req.operadorId}`,
+    message: { error: 'Mandaste muchos correos en la última hora. Esperá un rato y volvé a probar.' },
+})
+
+// "Olvidé mi contraseña" (correos, diciembre de 2026), pública: cada pedido
+// puede mandar un correo. Por IP (10 por hora) y por correo pedido (3 por
+// hora, contado con el mismo código que los eventos: el correo no queda en
+// memoria en claro). Así no se usa para llenarle la casilla a alguien ni para
+// gastar el cupo diario de correos (Resend gratis: 100 por día).
+export const limitadorOlvidoIp = limitador('olvido_ip', {
+    windowMs: UNA_HORA,
+    limit: 10,
+    message: { error: 'Demasiados pedidos. Esperá un rato y volvé a probar.' },
+})
+export const limitadorOlvidoCorreo = limitador('olvido_correo', {
+    windowMs: UNA_HORA,
+    limit: 3,
+    keyGenerator: (req) => `correo:${codigoDeCuenta(normalizarEmail(req.body?.email))}`,
+    message: { error: 'Ya pediste varios links para ese correo en la última hora. Revisá tu correo (también el spam) o esperá un rato.' },
 })
 
 // Links de activación de clientes (etapa 3), públicos: 20 por hora por IP.

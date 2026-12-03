@@ -8,11 +8,11 @@
 // Case, A2): el equipo comercial no ve la cartera de los clientes.
 import express from 'express'
 import { crearRequireOperador } from '../middleware/requireOperador.js'
-import { limitadorAdminLogin, limitadorAdminCodigo, limitadorAdminActivacion, limitadorOperador, limitadorEstadoCuenta, limitadorPagos } from '../middleware/rateLimit.js'
+import { limitadorAdminLogin, limitadorAdminCodigo, limitadorAdminActivacion, limitadorOperador, limitadorEstadoCuenta, limitadorPagos, limitadorCorreosPanel } from '../middleware/rateLimit.js'
 import { handleAdminSignin, handleAdminCodigo, handleAdminMe, handleAdminSalir } from '../controllers/admin/sesion.js'
 import { handleVerActivacion, handleActivar } from '../controllers/admin/activacion.js'
 import { handleRegistrarPago, handleAnularPago } from '../controllers/admin/pagos.js'
-import { handleListarCuentas, handleVerCuenta, handleCrearCuenta, handleEditarCuenta, handleAgregarNota, handleSuspender, handleReactivar, handleNuevoLink } from '../controllers/admin/cuentas.js'
+import { handleListarCuentas, handleVerCuenta, handleCrearCuenta, handleEditarCuenta, handleAgregarNota, handleSuspender, handleReactivar, handleNuevoLink, handleEnviarRestablecer } from '../controllers/admin/cuentas.js'
 
 export function crearRutasAdmin(db, bcrypt) {
     const rutas = express.Router({ caseSensitive: true })
@@ -38,13 +38,14 @@ export function crearRutasAdmin(db, bcrypt) {
 
     // Cuentas (etapa 3)
     rutas.get('/cuentas', conOperador, (req, res) => handleListarCuentas(req, res, db))
-    rutas.post('/cuentas', conOperador, (req, res) => handleCrearCuenta(req, res, db))
+    rutas.post('/cuentas', conOperador, limitadorCorreosPanel, (req, res) => handleCrearCuenta(req, res, db))
     rutas.get('/cuentas/:id', conOperador, (req, res) => handleVerCuenta(req, res, db))
     rutas.patch('/cuentas/:id', conOperador, (req, res) => handleEditarCuenta(req, res, db))
     rutas.post('/cuentas/:id/notas', conOperador, (req, res) => handleAgregarNota(req, res, db))
     rutas.post('/cuentas/:id/suspender', conOperador, limitadorEstadoCuenta, (req, res) => handleSuspender(req, res, db))
     rutas.post('/cuentas/:id/reactivar', conOperador, limitadorEstadoCuenta, (req, res) => handleReactivar(req, res, db))
-    rutas.post('/cuentas/:id/link', conOperador, (req, res) => handleNuevoLink(req, res, db))
+    rutas.post('/cuentas/:id/link', conOperador, limitadorCorreosPanel, (req, res) => handleNuevoLink(req, res, db))
+    rutas.post('/cuentas/:id/restablecer', conOperador, limitadorCorreosPanel, (req, res) => handleEnviarRestablecer(req, res, db))
 
     // Pagos (etapa 4)
     rutas.post('/cuentas/:id/pagos', conOperador, limitadorPagos, (req, res) => handleRegistrarPago(req, res, db))

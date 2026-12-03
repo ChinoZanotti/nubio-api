@@ -5,6 +5,7 @@
 //
 // Qué se borra, en una sola transacción (o todo o nada):
 //   alertas de sus marcas → marcas → pagos → notas → datos administrativos →
+//   avisos de cuota enviados →
 //   links de activación → login (por correo) → usuarios → la cuenta.
 // Qué queda: auditoria_admin (sin clave foránea a propósito: "¿quién dio de
 // alta esta cuenta?" tiene que poder contestarse después), pero sin las IPs
@@ -40,6 +41,8 @@ export const CLAVES_CONOCIDAS = [
     'notas_cuenta.cuenta_id→cuentas',
     'pagos_cuenta.cuenta_id→cuentas',
     'activaciones_usuario.user_id→users',
+    'avisos_cuota_enviados.cuenta_id→cuentas',
+    'avisos_cuota_enviados.user_id→users',
 ]
 // Las columnas con nombre de "id de cuenta, usuario, marca o alerta" que este
 // borrado conoce. auditoria_admin.cuenta_id no tiene clave foránea a propósito
@@ -47,11 +50,12 @@ export const CLAVES_CONOCIDAS = [
 export const COLUMNAS_CONOCIDAS = [
     'users.cuenta_id', 'marcas.cuenta_id', 'marcas.user_id', 'alertas.marca_id',
     'cuentas_facturacion.cuenta_id', 'notas_cuenta.cuenta_id', 'pagos_cuenta.cuenta_id',
-    'activaciones_usuario.user_id', 'auditoria_admin.cuenta_id',
+    'activaciones_usuario.user_id', 'auditoria_admin.cuenta_id', 'avisos_cuota_enviados.cuenta_id',
+    'avisos_cuota_enviados.user_id',
 ]
 // Las tablas de la cuenta: una clave foránea nueva que apunte a cualquiera de
 // ellas también frena el borrado
-const TABLAS_DE_LA_CUENTA = ['cuentas', 'users', 'marcas', 'alertas', 'cuentas_facturacion', 'notas_cuenta', 'pagos_cuenta', 'activaciones_usuario']
+const TABLAS_DE_LA_CUENTA = ['cuentas', 'users', 'marcas', 'alertas', 'cuentas_facturacion', 'notas_cuenta', 'pagos_cuenta', 'activaciones_usuario', 'avisos_cuota_enviados']
 const MINUTOS_SUSPENDIDA = 2
 
 // Lo que la base tiene y este borrado no conoce. `claves`: [{ tabla, columna,
@@ -144,6 +148,8 @@ export async function borrarCuenta(db, cuentaId, confirmado, quien) {
         await trx('pagos_cuenta').where({ cuenta_id: cuentaId }).del()
         await trx('notas_cuenta').where({ cuenta_id: cuentaId }).del()
         await trx('cuentas_facturacion').where({ cuenta_id: cuentaId }).del()
+        // Por cuenta: cubre también los de cada usuario (user_id es de la misma cuenta)
+        await trx('avisos_cuota_enviados').where({ cuenta_id: cuentaId }).del()
         if (ids.length) {
             await trx('activaciones_usuario').whereIn('user_id', ids).del()
             await trx('login').whereIn('email', emails).del()

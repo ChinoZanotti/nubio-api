@@ -15,6 +15,10 @@ import { randomBytes } from 'node:crypto'
 import { hmac } from '../utils/cifrado.js'
 
 export const VIGENCIA_MS = 72 * 60 * 60 * 1000
+// Los links para restablecer la contraseña duran 1 hora (sql/018): van por
+// correo, y Resend guarda el contenido 30 días
+export const VIGENCIA_RESTABLECER_MS = 60 * 60 * 1000
+export const MOTIVOS = { activacion: 'activacion', restablecer: 'restablecer' }
 export const hashTokenUsuario = (token) => hmac('activacion-usuario', token)
 
 function urlApp() {
@@ -25,17 +29,20 @@ function urlApp() {
 
 // Link nuevo para el usuario; revoca los anteriores sin usar (revocada_at, no
 // usada_at: así se distingue cuál se usó y cuál se reemplazó). Dentro de la
-// transacción de quien llama. Devuelve { link, vence }.
+// transacción de quien llama. Devuelve { link, vence }. `motivo`: 'activacion'
+// (72 h) o 'restablecer' (1 h). El link es el mismo (/activar): la pantalla
+// cambia los textos según el motivo que le dice /activar-cuenta/ver.
 // Bloquea la fila del usuario: si dos operadores generan un link a la vez, el
 // segundo espera al primero y revoca el suyo, y nunca quedan dos vigentes
 // (Case, B2; además lo garantiza el índice único parcial de sql/016).
-export async function crearActivacionUsuario(trx, userId, operadorId) {
+export async function crearActivacionUsuario(trx, userId, operadorId, motivo = MOTIVOS.activacion) {
+    if (!Object.values(MOTIVOS).includes(motivo)) throw new Error(`Motivo de link desconocido: ${motivo}`)
     await trx('users').where({ id: userId }).forUpdate().first('id')
     await trx('activaciones_usuario').where({ user_id: userId }).whereNull('usada_at').whereNull('revocada_at')
         .update({ revocada_at: trx.fn.now() })
     const token = randomBytes(32).toString('base64url')
-    const vence = new Date(Date.now() + VIGENCIA_MS)
-    await trx('activaciones_usuario').insert({ user_id: userId, token_hash: hashTokenUsuario(token), vence_at: vence, creada_por: operadorId })
+    const vence = new Date(Date.now() + (motivo === MOTIVOS.restablecer ? VIGENCIA_RESTABLECER_MS : VIGENCIA_MS))
+    await trx('activaciones_usuario').insert({ user_id: userId, token_hash: hashTokenUsuario(token), vence_at: vence, creada_por: operadorId, motivo })
     return { link: `${urlApp()}/activar#t=${token}`, vence }
 }
 
@@ -48,5 +55,5 @@ export async function activacionUsuarioVigente(db, token) {
         .whereNull('a.usada_at')
         .whereNull('a.revocada_at')
         .where('a.vence_at', '>', db.fn.now())
-        .first('a.id', 'a.user_id', 'u.name', 'u.email', 'u.cuenta_id')
+        .first('a.id', 'a.user_id', 'a.motivo', 'a.creada_por', 'u.name', 'u.email', 'u.cuenta_id')
 }
