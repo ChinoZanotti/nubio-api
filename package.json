@@ -20,7 +20,8 @@
     "reactivar-cuenta": "node scripts/estado-cuenta.js reactivar",
     "operadores": "node scripts/operadores.js",
     "borrar-cuenta": "node scripts/borrar-cuenta.js",
-    "restaurar-backup": "node scripts/restaurar-backup.js"
+    "restaurar-backup": "node scripts/restaurar-backup.js",
+    "prueba-capacidad": "node scripts/prueba-capacidad.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
