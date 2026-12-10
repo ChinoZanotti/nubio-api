@@ -33,7 +33,9 @@ const LINKS_POR_DIA = 5
 // - exigir: 'activado' (el botón de restablecer del panel) o null.
 // Devuelve { estado, tipo, para }, con estado:
 //   'enviado' | 'fallo' (no salió el correo) | 'sin_usuario' | 'suspendida' |
-//   'sin_activar' (se exigía activado) | 'reciente' | 'tope_diario' | 'sin_cupo'
+//   'sin_activar' (se exigía activado) | 'reciente' | 'tope_diario' | 'sin_cupo' |
+//   'no_permitido' (solo en el entorno de prueba: el correo no está en
+//   CORREOS_PERMITIDOS, utils/entorno.js; reintentar no sirve)
 export async function mandarLinkDeAcceso(db, userId, { pedidoPor, operadorId = null, exigir = null }) {
     const r = await db.transaction(async (trx) => {
         const usuario = await trx('users as u').join('cuentas as c', 'c.id', 'u.cuenta_id')
@@ -65,7 +67,8 @@ export async function mandarLinkDeAcceso(db, userId, { pedidoPor, operadorId = n
         para: r.usuario.email, tipo: r.tipo,
         ...plantilla({ nombre: r.usuario.name, link: r.link, vence: r.vence, pedidoPor }),
     })
-    return { estado: envio.ok ? 'enviado' : 'fallo', tipo: r.tipo, para: r.usuario.email }
+    const estado = envio.ok ? 'enviado' : envio.motivo === 'no_permitido' ? 'no_permitido' : 'fallo'
+    return { estado, tipo: r.tipo, para: r.usuario.email }
 }
 
 // Manda por correo un link de activación que ya existe (el del alta o el de

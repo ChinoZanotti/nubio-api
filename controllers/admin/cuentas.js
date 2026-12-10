@@ -314,6 +314,8 @@ export async function handleEnviarRestablecer(req, res, db) {
             sin_activar: [409, { error: 'Esta cuenta todavía no creó su contraseña: usá «Link para crear la contraseña».', codigo: 'sin_activar' }],
             sin_cupo: [503, { error: 'Por hoy se llegó al límite de correos que puede mandar Nubio. Probá mañana, o pedile al cliente que lo pida desde el inicio de sesión más tarde.', codigo: 'sin_cupo' }],
             fallo: [502, { error: 'No se pudo mandar el correo. Probá de nuevo en unos minutos.', codigo: 'correo_fallido' }],
+            // Solo en el entorno de prueba: reintentar no sirve, hay que decir por qué
+            no_permitido: [409, { error: 'Entorno de prueba: ese correo no está en la lista de correos permitidos (CORREOS_PERMITIDOS), así que no se manda.', codigo: 'correo_no_permitido' }],
             sin_usuario: [404, NO_ENCONTRADA],
         }
         if (r.estado === 'enviado' || r.estado === 'fallo') {
