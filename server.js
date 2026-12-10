@@ -6,7 +6,7 @@ import { handleRegister } from './controllers/register.js'
 import { handleSignin } from './controllers/signin.js'
 import { handleMe, handleUpdateMe, handleCambiarPassword } from './controllers/me.js'
 import { crearRequireAuth } from './middleware/requireAuth.js'
-import { limitadorActivacionCuenta, limitadorOlvidoIp, limitadorOlvidoCorreo, limitadorLogin, limitadorRegistro, limitadorGeneral, limitadorUsuario, limitadorImportacion, limitadorBoletines, limitadorBoletinesSesion, limitadorCambioPassword, limitadorEscrituraMarcas } from './middleware/rateLimit.js'
+import { limitadorActivacionCuenta, limitadorOlvidoIp, limitadorOlvidoCorreo, limitadorLogin, limitadorRegistro, limitadorGeneral, limitadorUsuario, limitadorImportacion, limitadorBoletines, limitadorBoletinesSesion, limitadorCambioPassword, limitadorEscrituraMarcas, limitadorErroresNavegador } from './middleware/rateLimit.js'
 import { crearLimiteSimultaneo } from './middleware/simultaneos.js'
 import { corsPorRuta, helmetNubio, panelConfigurado, origenesSeSolapan } from './middleware/seguridad.js'
 import { configuracionTokenOperadorOk } from './utils/tokenOperador.js'
@@ -14,7 +14,8 @@ import { configuracionCifradoOk } from './utils/cifrado.js'
 import { crearRutasAdmin } from './routes/admin.js'
 import { handleVerActivacionCuenta, handleActivarCuenta } from './controllers/activarCuenta.js'
 import { rutaNoEncontrada, manejarErrores } from './middleware/errores.js'
-import { verificarConfiguracion } from './utils/token.js'
+import { verificarConfiguracion, verificarToken } from './utils/token.js'
+import { crearHandlerErroresNavegador, sesionDelToken, parserErroresNavegador, RUTAS_ERRORES_NAVEGADOR } from './controllers/erroresNavegador.js'
 import { handleGetMarcas, handleCreateMarca, handleCreateMarcasBulk, handleUpdateMarca, handleDeleteMarca } from './controllers/marcas.js'
 import { handleBuscarBoletinMarcas } from './controllers/boletines.js'
 import { handleGetAlertas, handleResumenAlertas, handleUpdateAlerta } from './controllers/alertas.js'
@@ -155,7 +156,10 @@ app.get('/', (req, res) => {
 })
 
 app.use(limitadorGeneral)
-app.use(express.json({ limit: '1mb' }))
+// Los errores del navegador no pasan por este parser: leen con uno de 2 kb
+// en su ruta, después del limitador (controllers/erroresNavegador.js)
+const parserJson = express.json({ limit: '1mb' })
+app.use((req, res, next) => (RUTAS_ERRORES_NAVEGADOR.includes(req.path) ? next() : parserJson(req, res, next)))
 // En Express 5, si el pedido no trae Content-Type: application/json, req.body
 // queda undefined y cualquier `req.body.algo` tira un TypeError (500). Con un
 // objeto vacío, los controladores validan como siempre y responden 400.
@@ -212,6 +216,13 @@ app.patch('/alertas/:id', conSesion, (req, res) => handleUpdateAlerta(req, res, 
 // la cuenta del token. Existe aunque el panel esté apagado (sin pagos, dice
 // 'sin_pagos'); necesita sql/017.
 app.get('/cuenta/cuota', conSesion, (req, res) => handleCuotaCliente(req, res, db))
+
+// Errores de la pantalla (controllers/erroresNavegador.js): pública, con su
+// límite por IP; solo con un token válido de la app pasa al aviso por correo.
+app.post('/errores-navegador', limitadorErroresNavegador, parserErroresNavegador, crearHandlerErroresNavegador({
+    app: 'app',
+    quien: sesionDelToken((t) => { const s = verificarToken(t); return s ? `cuenta ${s.userId}` : null }),
+}))
 
 // --- Panel comercial (etapa 2): router aparte, ver routes/admin.js ---
 if (conPanel) app.use('/admin', crearRutasAdmin(db, bcrypt))

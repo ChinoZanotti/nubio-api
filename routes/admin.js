@@ -8,7 +8,9 @@
 // Case, A2): el equipo comercial no ve la cartera de los clientes.
 import express from 'express'
 import { crearRequireOperador } from '../middleware/requireOperador.js'
-import { limitadorAdminLogin, limitadorAdminCodigo, limitadorAdminActivacion, limitadorOperador, limitadorEstadoCuenta, limitadorPagos, limitadorCorreosPanel } from '../middleware/rateLimit.js'
+import { limitadorAdminLogin, limitadorAdminCodigo, limitadorAdminActivacion, limitadorOperador, limitadorEstadoCuenta, limitadorPagos, limitadorCorreosPanel, limitadorErroresNavegadorPanel } from '../middleware/rateLimit.js'
+import { crearHandlerErroresNavegador, sesionDelToken, parserErroresNavegador } from '../controllers/erroresNavegador.js'
+import { verificarTokenOperador, AUD_SESION } from '../utils/tokenOperador.js'
 import { handleAdminSignin, handleAdminCodigo, handleAdminMe, handleAdminSalir } from '../controllers/admin/sesion.js'
 import { handleVerActivacion, handleActivar } from '../controllers/admin/activacion.js'
 import { handleRegistrarPago, handleAnularPago } from '../controllers/admin/pagos.js'
@@ -31,6 +33,12 @@ export function crearRutasAdmin(db, bcrypt) {
     rutas.post('/signin/codigo', limitadorAdminCodigo, (req, res) => handleAdminCodigo(req, res, db))
     rutas.post('/activacion', limitadorAdminActivacion, (req, res) => handleVerActivacion(req, res, db))
     rutas.post('/activar', limitadorAdminActivacion, (req, res) => handleActivar(req, res, db, bcrypt))
+    // Errores de la pantalla del panel (controllers/erroresNavegador.js):
+    // pública; solo con sesión de operador pasa al aviso por correo
+    rutas.post('/errores-navegador', limitadorErroresNavegadorPanel, parserErroresNavegador, crearHandlerErroresNavegador({
+        app: 'panel',
+        quien: sesionDelToken((t) => { const s = verificarTokenOperador(t, AUD_SESION); return s ? `operador ${s.operadorId}` : null }),
+    }))
 
     // Con sesión de operador
     rutas.get('/me', conOperador, handleAdminMe)

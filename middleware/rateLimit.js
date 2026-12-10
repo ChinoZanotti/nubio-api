@@ -290,3 +290,14 @@ export const limitadorActivacionCuenta = limitador('activacion_cuenta', {
     limit: 20,
     message: { error: 'Demasiados intentos. Esperá un rato y volvé a probar.' },
 })
+
+// Errores del navegador (POST /errores-navegador y /admin/errores-navegador):
+// el navegador manda como mucho 5 por carga de página, así que 30 cada 15
+// minutos por IP alcanzan para un estudio con varias pestañas. Es pública
+// (un error en el login también importa): sin este tope, cualquiera llenaría
+// el log. Lo que pasa al correo, además, necesita sesión (ver el controlador).
+// Uno para la app y otro para el panel: desde una misma IP (quien prueba las
+// dos), los reportes de una no gastan el cupo de la otra.
+const opcionesErroresNavegador = { windowMs: QUINCE_MINUTOS, limit: 30, message: { error: 'Demasiados pedidos.' } }
+export const limitadorErroresNavegador = limitador('errores_navegador', opcionesErroresNavegador)
+export const limitadorErroresNavegadorPanel = limitador('errores_navegador_panel', opcionesErroresNavegador)
