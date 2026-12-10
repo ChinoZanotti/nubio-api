@@ -28,6 +28,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import dotenv from 'dotenv'
 import { crearDb } from '../db.js'
+import { asegurarBaseDelEntorno } from '../utils/entorno.js'
 import { revisarRepo, esBaseLocal } from '../utils/repoDeployado.js'
 import { borrarCuenta, contenidoDeCuenta } from '../services/borrarCuenta.js'
 import { ORIGEN } from '../services/auditoria.js'
@@ -88,6 +89,9 @@ async function main() {
     console.log(`Código: ${repo.resumen}`)
 
     const db = crearDb()
+    // La base tiene que ser la del entorno de la terminal (ENTORNO=prueba para la
+    // de prueba): utils/entorno.js
+    await asegurarBaseDelEntorno(db)
     try {
         if (buscar) {
             // Los comodines de LIKE se buscan como texto (B6)

@@ -36,3 +36,20 @@ test('la clave del panel no puede ser la misma que la de la app', () => {
     assert.throws(() => firmarTokenOperador(3, 0), /distinto de JWT_SECRET/)
     process.env.ADMIN_JWT_SECRET = original
 })
+
+test('la sesión de operador del entorno de prueba no sirve en producción, ni al revés', () => {
+    const antes = process.env.ENTORNO
+    try {
+        process.env.ENTORNO = 'prueba'
+        const dePrueba = firmarTokenOperador(3, 1)
+        assert.ok(verificarTokenOperador(dePrueba, AUD_SESION))
+        delete process.env.ENTORNO
+        assert.equal(verificarTokenOperador(dePrueba, AUD_SESION), null)
+        const deProduccion = firmarTokenOperador(3, 1)
+        process.env.ENTORNO = 'prueba'
+        assert.equal(verificarTokenOperador(deProduccion, AUD_SESION), null)
+    } finally {
+        if (antes === undefined) delete process.env.ENTORNO
+        else process.env.ENTORNO = antes
+    }
+})

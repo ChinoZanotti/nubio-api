@@ -1,3 +1,4 @@
+import { esPrueba } from './entorno.js'
 import jwt from 'jsonwebtoken'
 
 // Cuánto dura una sesión. Al vencer, el usuario tiene que volver a loguearse.
@@ -14,7 +15,9 @@ const ALGORITMO = 'HS256'
 // sesiones, con OTRA clave y otro "aud". Con esto, un token de una app no
 // sirve en la otra aunque alguna vez compartieran la clave por error.
 const AUDIENCIA = 'nubio-app'
-const EMISOR = 'nubio-api'
+// Otro emisor en el entorno de prueba (utils/entorno.js): aunque se copiara la
+// clave de producción por error, un token de un entorno no sirve en el otro
+const EMISOR = () => (esPrueba() ? 'nubio-api-prueba' : 'nubio-api')
 
 function secreto() {
     const valor = process.env.JWT_SECRET
@@ -42,7 +45,7 @@ export function firmarToken(userId, tokenVersion) {
     return jwt.sign({ tv: tokenVersion }, secreto(), {
         subject: String(userId),
         audience: AUDIENCIA,
-        issuer: EMISOR,
+        issuer: EMISOR(),
         algorithm: ALGORITMO,
         expiresIn: DURACION,
     })
@@ -58,7 +61,7 @@ export function firmarToken(userId, tokenVersion) {
 // por error) no sirva acá.
 export function verificarToken(token) {
     try {
-        const payload = jwt.verify(token, secreto(), { algorithms: [ALGORITMO], audience: AUDIENCIA, issuer: EMISOR })
+        const payload = jwt.verify(token, secreto(), { algorithms: [ALGORITMO], audience: AUDIENCIA, issuer: EMISOR() })
         const userId = Number(payload.sub)
         // 'in' y no ??: un tv: null no es "falta", es un valor inválido.
         if (!('tv' in payload)) return null

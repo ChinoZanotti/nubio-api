@@ -32,6 +32,7 @@
 // Lo que espera la ventana vive en memoria: ante un error que tira el proceso
 // o un deploy (SIGTERM), server.js llama a vaciar() antes de salir.
 import { hoyEnParaguay } from '../utils/cuotas.js'
+import { nombreEntorno } from '../utils/entorno.js'
 
 export const VENTANA_MS = 30 * 60 * 1000
 const VENTANA_MAXIMA_MS = 4 * 60 * 60 * 1000
@@ -57,7 +58,7 @@ export const paraCorreo = (descripcion) => String(descripcion)
 export const ventanaDespuesDe = (n) => Math.min(VENTANA_MS * 2 ** Math.max(0, n - 1), VENTANA_MAXIMA_MS)
 
 export function armarTexto(lote, otros, esUltimo) {
-    const lineas = ['Nubio (API de producción) registró estos errores:', '']
+    const lineas = [`Nubio (API de ${nombreEntorno()}) registró estos errores:`, '']
     for (const [contexto, e] of lote) {
         const veces = e.veces === 1 ? '1 vez' : `${e.veces} veces`
         const cuando = e.veces === 1 ? hora.format(e.primera) : `entre ${hora.format(e.primera)} y ${hora.format(e.ultima)}`
@@ -141,7 +142,7 @@ export function crearAvisoErrores({
         // enviarCorreo nunca tira: si falla, lo registra como "Correo (errores)"
         await enviar({
             para,
-            asunto: `Nubio: ${total === 1 ? '1 error' : `${total} errores`} en producción`,
+            asunto: `Nubio: ${total === 1 ? '1 error' : `${total} errores`} en ${nombreEntorno()}`,
             texto: armarTexto(lote, sinContexto, enviadosHoy === TOPE_DIARIO),
             tipo: TIPO,
         })

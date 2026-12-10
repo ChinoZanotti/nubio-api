@@ -4,6 +4,7 @@
 import 'dotenv/config'
 import { readFile } from 'node:fs/promises'
 import { crearDb } from '../db.js'
+import { asegurarBaseDelEntorno } from '../utils/entorno.js'
 import { normalizarMarca, validarMarca } from '../utils/marcaValidation.js'
 import { generarAlertasParaBoletin } from '../services/alertas.js'
 import { parsearLineaCsv } from '../utils/csv.js'
@@ -103,6 +104,9 @@ async function main() {
 
     // Misma conexión que el servidor (TLS verificado, fechas como texto).
     const db = crearDb()
+    // La base tiene que ser la del entorno de la terminal (ENTORNO=prueba para la
+    // de prueba): utils/entorno.js
+    await asegurarBaseDelEntorno(db)
 
     try {
         const insertadas = filas.length === 0 ? [] : await db('boletin_marcas')

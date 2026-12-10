@@ -36,6 +36,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { crearDb } from '../db.js'
+import { asegurarBaseDelEntorno } from '../utils/entorno.js'
 import { prepararMarca } from '../utils/similitud/index.js'
 import { evaluarPar, sinTocar } from '../services/alertas.js'
 import { revisarRepo } from '../utils/repoDeployado.js'
@@ -66,6 +67,9 @@ async function main() {
     }
 
     const db = crearDb()
+    // La base tiene que ser la del entorno de la terminal (ENTORNO=prueba para la
+    // de prueba): utils/entorno.js
+    await asegurarBaseDelEntorno(db)
     try {
         const filas = await db('alertas as a')
             .join('marcas as m', 'm.id', 'a.marca_id')

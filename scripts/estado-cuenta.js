@@ -24,6 +24,7 @@
 // (utils/repoDeployado.js lo exige).
 import 'dotenv/config'
 import { crearDb } from '../db.js'
+import { asegurarBaseDelEntorno } from '../utils/entorno.js'
 import { revisarRepo } from '../utils/repoDeployado.js'
 import { suspenderCuenta, reactivarCuenta } from '../services/cuentas.js'
 import { generarAlertasParaMarcas } from '../services/alertas.js'
@@ -61,6 +62,9 @@ async function main() {
     }
 
     const db = crearDb()
+    // La base tiene que ser la del entorno de la terminal (ENTORNO=prueba para la
+    // de prueba): utils/entorno.js
+    await asegurarBaseDelEntorno(db)
     try {
         const cuenta = await db('cuentas').where({ id: cuentaId }).first('id', 'nombre', 'estado', 'estado_desde')
         if (!cuenta) {

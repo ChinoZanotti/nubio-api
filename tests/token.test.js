@@ -201,3 +201,20 @@ test('vencido el TTL, el caché acepta una versión MENOR de la base (restore de
     assert.equal(await versionVigente(db, 7, 10_000), 5) // dentro del TTL: todavía 5
     assert.equal(await versionVigente(db, 7, 31_000), 2) // vencido: manda la base
 })
+
+test('un token del entorno de prueba no sirve en producción, ni al revés (misma clave)', () => {
+    const antes = process.env.ENTORNO
+    try {
+        process.env.ENTORNO = 'prueba'
+        const dePrueba = firmarToken(42, 0)
+        assert.ok(verificarToken(dePrueba))
+        delete process.env.ENTORNO
+        const deProduccion = firmarToken(42, 0)
+        assert.equal(verificarToken(dePrueba), null)
+        process.env.ENTORNO = 'prueba'
+        assert.equal(verificarToken(deProduccion), null)
+    } finally {
+        if (antes === undefined) delete process.env.ENTORNO
+        else process.env.ENTORNO = antes
+    }
+})

@@ -17,6 +17,7 @@
 // Env:ADMIN_CIFRADO_KEY y Env:ADMIN_FRONTEND_URL.
 import 'dotenv/config'
 import { crearDb } from '../db.js'
+import { asegurarBaseDelEntorno } from '../utils/entorno.js'
 import { normalizarEmail, validarEmail, validarNombre } from '../utils/authValidation.js'
 import { crearOperador, resetearOperador, desactivarOperador, ipsQueAbrieronLink } from '../services/operadores.js'
 
@@ -33,6 +34,9 @@ async function porEmail(db) {
 
 async function main() {
     const db = crearDb()
+    // La base tiene que ser la del entorno de la terminal (ENTORNO=prueba para la
+    // de prueba): utils/entorno.js
+    await asegurarBaseDelEntorno(db)
     console.log(`Base: ${new URL(process.env.DATABASE_URL).hostname}`)
     try {
         if (comando === 'listar') {
@@ -81,4 +85,7 @@ async function main() {
     }
 }
 
-main()
+main().catch((err) => {
+    console.error(err.message)
+    process.exitCode = 1
+})

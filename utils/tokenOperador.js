@@ -10,10 +10,13 @@
 // - desafío ('nubio-admin-2fa', 5 min): sale del primer paso del login
 //   (contraseña correcta). Solo sirve para mandar el código de 2 pasos.
 // - sesión ('nubio-admin', 1 h): sale del segundo paso. Es la que usa el panel.
+import { esPrueba } from './entorno.js'
 import jwt from 'jsonwebtoken'
 
 const ALGORITMO = 'HS256'
-const EMISOR = 'nubio-api'
+// Otro emisor en el entorno de prueba (utils/entorno.js): aunque se copiara la
+// clave de producción por error, un token de un entorno no sirve en el otro
+const EMISOR = () => (esPrueba() ? 'nubio-api-prueba' : 'nubio-api')
 export const AUD_SESION = 'nubio-admin'
 export const AUD_DESAFIO = 'nubio-admin-2fa'
 const DURACION = { [AUD_SESION]: '1h', [AUD_DESAFIO]: '5m' }
@@ -43,7 +46,7 @@ export function firmarTokenOperador(operadorId, tokenVersion, audiencia = AUD_SE
         ...(desafioId && { jwtid: desafioId }),
         subject: String(operadorId),
         audience: audiencia,
-        issuer: EMISOR,
+        issuer: EMISOR(),
         algorithm: ALGORITMO,
         expiresIn: DURACION[audiencia],
     })
@@ -54,7 +57,7 @@ export function firmarTokenOperador(operadorId, tokenVersion, audiencia = AUD_SE
 // (otra clave, y además no tiene esta audiencia).
 export function verificarTokenOperador(token, audiencia = AUD_SESION) {
     try {
-        const payload = jwt.verify(token, secreto(), { algorithms: [ALGORITMO], audience: audiencia, issuer: EMISOR })
+        const payload = jwt.verify(token, secreto(), { algorithms: [ALGORITMO], audience: audiencia, issuer: EMISOR() })
         const operadorId = Number(payload.sub)
         const tv = payload.tv
         if (!Number.isInteger(operadorId) || operadorId <= 0 || !Number.isInteger(tv) || tv < 0) return null

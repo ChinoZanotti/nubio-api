@@ -21,7 +21,8 @@
     "operadores": "node scripts/operadores.js",
     "borrar-cuenta": "node scripts/borrar-cuenta.js",
     "restaurar-backup": "node scripts/restaurar-backup.js",
-    "prueba-capacidad": "node scripts/prueba-capacidad.js"
+    "prueba-capacidad": "node scripts/prueba-capacidad.js",
+    "preparar-prueba": "node scripts/preparar-prueba.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

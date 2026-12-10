@@ -25,7 +25,8 @@ import { programarAvisosCuota } from './services/avisosCuota.js'
 import { correoConfigurado, modoConsola, enviarCorreo } from './services/correo.js'
 import { crearAvisoErrores } from './services/avisoErrores.js'
 import { reservarCupoAvisoErrores } from './services/cupoCorreos.js'
-import { avisarErroresCon, registrarError } from './utils/log.js'
+import { avisarErroresCon, registrarError, describirError } from './utils/log.js'
+import { esPrueba, baseDeOtroEntorno, comprobarConfiguracionEntorno, listaPermitidos } from './utils/entorno.js'
 
 // `db` y `servidor` se crean más abajo; los usan el aviso y la salida, que
 // pueden correr antes (un error al arrancar): por eso `let` y no `const`.
@@ -49,6 +50,20 @@ const avisoErrores = process.env.AVISO_ERRORES_PARA && (correoConfigurado() || m
     : null
 if (avisoErrores) avisarErroresCon(avisoErrores.anotar)
 console.log(`Aviso de errores por correo: ${avisoErrores ? 'encendido' : 'apagado (falta AVISO_ERRORES_PARA o RESEND_API_KEY)'}`)
+
+// Entorno de prueba (utils/entorno.js): la configuración tiene que cerrar
+// (ENTORNO y las direcciones de los sitios; Case, M1). Con Resend
+// configurado, la lista de a quién se le puede escribir es obligatoria: sin
+// ella no saldría ningún correo, y es más claro que no arranque a que falle
+// cada envío en silencio.
+comprobarConfiguracionEntorno()
+if (esPrueba()) {
+    const permitidos = listaPermitidos().length
+    if (correoConfigurado() && permitidos === 0) {
+        throw new Error('Entorno de prueba: falta CORREOS_PERMITIDOS (a quién se le puede mandar un correo).')
+    }
+    console.log(`Entorno: PRUEBA (correos solo a ${permitidos} direcciones o dominios permitidos)`)
+}
 
 // Salir mandando antes lo que el aviso tenga pendiente: deja de aceptar
 // pedidos (lo que está en curso termina), vacía el aviso y sale. Si el correo
@@ -246,11 +261,38 @@ app.use(manejarErrores)
 
 const PORT = process.env.PORT || 3000
 
-servidor = app.listen(PORT, () => {
-    console.log(`App is running on port ${PORT}`)
-    console.log(`Correos: ${correoConfigurado() ? 'con Resend' : modoConsola() ? 'se escriben en la consola (CORREO_CONSOLA=si)' : 'APAGADOS: falta RESEND_API_KEY'}`)
-})
+function arrancar() {
+    servidor = app.listen(PORT, () => {
+        console.log(`App is running on port ${PORT}`)
+        console.log(`Correos: ${correoConfigurado() ? 'con Resend' : modoConsola() ? 'se escriben en la consola (CORREO_CONSOLA=si)' : 'APAGADOS: falta RESEND_API_KEY'}`)
+    })
 
-// Aviso de cuota por correo (services/avisosCuota.js): cada 6 horas, de 8 a 20
-// de Paraguay. Solo con el panel (es donde se registran los pagos).
-if (conPanel && process.env.AVISOS_CUOTA !== 'no') programarAvisosCuota(db)
+    // Aviso de cuota por correo (services/avisosCuota.js): cada 6 horas, de 8 a 20
+    // de Paraguay. Solo con el panel (es donde se registran los pagos).
+    if (conPanel && process.env.AVISOS_CUOTA !== 'no') programarAvisosCuota(db)
+}
+
+// Antes de atender un solo pedido, se comprueba que la base sea la de este
+// entorno, en los dos sentidos (utils/entorno.js; Case, M2): la API de prueba
+// no trabaja sobre producción, y producción no trabaja sobre la base de
+// prueba. Si no lo es, la API no arranca: Render da el deploy por fallido,
+// sigue sirviendo la versión anterior y avisa por correo.
+// Si la base no contesta: prueba no arranca (falla cerrado); producción sí,
+// como antes de este chequeo (que Neon tarde en despertar no puede dejar a
+// los clientes sin servicio).
+const ESPERA_REVISION_MS = 15_000
+Promise.race([
+    baseDeOtroEntorno(db),
+    new Promise((_, rechazar) => setTimeout(() => rechazar(new Error('la base no contestó a tiempo')), ESPERA_REVISION_MS).unref()),
+]).then((problema) => {
+    if (!problema) return arrancar()
+    console.error(`${problema} La API no arranca.`)
+    process.exit(1)
+}, (err) => {
+    if (esPrueba()) {
+        console.error(`Entorno de prueba: no se pudo revisar la base (${describirError(err)}). La API no arranca.`)
+        process.exit(1)
+    }
+    registrarError('Arranque (revisar el entorno de la base)', err)
+    arrancar()
+})
