@@ -32,6 +32,24 @@ export function describirError(err) {
     return partes.join(' ')
 }
 
-export function registrarError(contexto, err) {
-    console.error(`${contexto}:`, describirError(err))
+// Quién recibe cada error, además del log: el aviso por correo
+// (services/avisoErrores.js). Lo anota server.js al arrancar; los scripts y
+// los tests no anotan a nadie. Va así, y no importando el aviso acá, porque
+// el aviso usa services/correo.js, que a su vez usa registrarError.
+let aviso = null
+export function avisarErroresCon(fn) {
+    aviso = fn
+}
+
+// `avisar: false`: va al log pero no al correo (errores del cliente, 4xx, que
+// cualquiera puede provocar: middleware/errores.js).
+export function registrarError(contexto, err, { avisar = true } = {}) {
+    const descripcion = describirError(err)
+    console.error(`${contexto}:`, descripcion)
+    if (!avisar || !aviso) return
+    try {
+        aviso(contexto, descripcion)
+    } catch {
+        // el aviso nunca rompe a quien registra el error
+    }
 }

@@ -21,7 +21,63 @@ import { handleGetAlertas, handleResumenAlertas, handleUpdateAlerta } from './co
 import { handleCuotaCliente } from './controllers/cuota.js'
 import { handleOlvidePassword } from './controllers/olvidePassword.js'
 import { programarAvisosCuota } from './services/avisosCuota.js'
-import { correoConfigurado, modoConsola } from './services/correo.js'
+import { correoConfigurado, modoConsola, enviarCorreo } from './services/correo.js'
+import { crearAvisoErrores } from './services/avisoErrores.js'
+import { reservarCupoAvisoErrores } from './services/cupoCorreos.js'
+import { avisarErroresCon, registrarError } from './utils/log.js'
+
+// `db` y `servidor` se crean más abajo; los usan el aviso y la salida, que
+// pueden correr antes (un error al arrancar): por eso `let` y no `const`.
+let db = null
+let servidor = null
+
+// Aviso de errores por correo (services/avisoErrores.js): con AVISO_ERRORES_PARA
+// (el correo del desarrollador) y Resend configurado (o, en tu PC, con
+// CORREO_CONSOLA=si: el aviso se escribe en la consola). Va primero, antes que
+// cualquier cosa que pueda fallar. El tope diario se cuenta en la base; si la
+// base todavía no existe o no contesta, en memoria.
+const avisoErrores = process.env.AVISO_ERRORES_PARA && (correoConfigurado() || modoConsola())
+    ? crearAvisoErrores({
+        para: process.env.AVISO_ERRORES_PARA,
+        enviar: enviarCorreo,
+        reservar: async (tope) => {
+            if (!db) throw new Error('sin base todavía')
+            return reservarCupoAvisoErrores(db, tope)
+        },
+    })
+    : null
+if (avisoErrores) avisarErroresCon(avisoErrores.anotar)
+console.log(`Aviso de errores por correo: ${avisoErrores ? 'encendido' : 'apagado (falta AVISO_ERRORES_PARA o RESEND_API_KEY)'}`)
+
+// Salir mandando antes lo que el aviso tenga pendiente: deja de aceptar
+// pedidos (lo que está en curso termina), vacía el aviso y sale. Si el correo
+// tarda, a los 10 s sale igual.
+let saliendo = false
+function salir(codigo) {
+    if (saliendo) return
+    saliendo = true
+    servidor?.close()
+    setTimeout(() => process.exit(codigo), 10_000).unref()
+    Promise.resolve(avisoErrores?.vaciar()).finally(() => process.exit(codigo))
+}
+
+// Un error que no atrapó nadie. Sin estos handlers, Node escribe el error y
+// termina el proceso (Render lo vuelve a levantar), y nadie se entera. Se
+// registra, se manda el aviso sin esperar la ventana y se termina igual: el
+// proceso puede haber quedado en un estado roto, mejor empezar de cero.
+// Al log va también el stack, sin su primera línea (repite el mensaje, que en
+// algunos errores trae el dato rechazado; Case, M2): sin él no se sabe dónde
+// pasó. Al correo, no.
+function terminarPorError(contexto, err) {
+    registrarError(contexto, err)
+    const frames = String(err?.stack ?? '').split('\n').slice(1).join('\n')
+    if (frames) console.error(`${contexto} (stack):\n${frames}`)
+    salir(1)
+}
+process.on('uncaughtException', (err) => terminarPorError('Error sin atrapar', err))
+process.on('unhandledRejection', (err) => terminarPorError('Promesa rechazada sin atrapar', err))
+// Render manda SIGTERM en cada deploy: lo que esperaba la ventana sale antes (Case, I2)
+process.on('SIGTERM', () => salir(0))
 
 // Sin JWT_SECRET no se pueden firmar ni verificar tokens: cortamos al arrancar.
 verificarConfiguracion()
@@ -41,7 +97,7 @@ if (conPanel && origenesSeSolapan()) {
 console.log(`Panel comercial: ${conPanel ? 'encendido' : 'apagado (sin ADMIN_FRONTEND_URL)'}`)
 
 // Conexión a Postgres: config compartida con los scripts (ver db.js).
-const db = crearDb()
+db = crearDb()
 
 // requireAuth necesita la base: además de la firma del token, revisa que su
 // versión siga vigente (que no se haya cambiado la contraseña después).
@@ -179,7 +235,7 @@ app.use(manejarErrores)
 
 const PORT = process.env.PORT || 3000
 
-app.listen(PORT, () => {
+servidor = app.listen(PORT, () => {
     console.log(`App is running on port ${PORT}`)
     console.log(`Correos: ${correoConfigurado() ? 'con Resend' : modoConsola() ? 'se escriben en la consola (CORREO_CONSOLA=si)' : 'APAGADOS: falta RESEND_API_KEY'}`)
 })

@@ -28,7 +28,9 @@ export function manejarErrores(err, req, res, next) {
 
     // Cualquier otro error: al log va lo necesario para investigar, nunca
     // err.detail (Postgres pone ahí datos como emails). Al cliente, nada interno.
-    registrarError(`${req.method} ${req.path}`, err)
+    // Los 4xx (un pedido cortado a la mitad, una codificación rara) los provoca
+    // el cliente: al log sí, al aviso por correo no (un bot los dispara a gusto).
     const estado = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500
+    registrarError(`${req.method} ${req.path}`, err, { avisar: estado === 500 })
     res.status(estado).json({ error: estado === 500 ? 'Error en el servidor.' : 'Pedido inválido.' })
 }
