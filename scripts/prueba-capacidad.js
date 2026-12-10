@@ -310,7 +310,7 @@ async function sembrarAlertas(db, cuentas) {
     await db.raw('ANALYZE alertas')
     const total = Number((await db('alertas').count('* as n').first()).n)
     console.log(`   Alertas sintéticas: ${r.rowCount} (la tabla queda con ${total}) en ${ms(inicio)} ms`)
-    // Neon gratis tiene 0,5 GB: cuánto ocupa cada tabla, con sus índices
+    // Cuánto ocupa cada tabla, con sus índices (en Neon el espacio se paga por GB)
     const tamanios = await db.raw(`SELECT relname AS tabla, pg_total_relation_size(oid) AS bytes FROM pg_class
         WHERE relname IN ('alertas', 'marcas', 'boletin_marcas') ORDER BY relname`)
     const filas = { alertas: total, marcas: Number((await db('marcas').count('* as n').first()).n) }

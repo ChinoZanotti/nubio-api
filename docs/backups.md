@@ -2,7 +2,7 @@
 
 `npm run backup` (`scripts/backup.js`) hace un `pg_dump` de Neon, comprueba que se pueda leer (`pg_restore --list`), lo **cifra con `age`** y borra la versión sin cifrar. Después copia el cifrado a una carpeta de **Google Drive**, fuera de la PC. Conserva, en las dos carpetas, los últimos 30 y el primero de cada mes durante 12 meses (desde el 28/11/2026; antes eran `.dump` sin cifrar, solo en la PC).
 
-**Por qué:** el plan gratis de Neon solo permite volver atrás unas horas. Si se borra algo y nadie lo nota en el día, no se puede recuperar.
+**Por qué:** hasta el 10/12/2026, el plan gratis de Neon solo permitía volver atrás 6 horas: si se borraba algo y nadie lo notaba en el día, no se podía recuperar. Desde entonces (plan Launch) Neon permite volver atrás 7 días, al minuto. Los backups siguen: cubren lo que pase de 7 días, un problema con la cuenta o el proyecto de Neon, y son una copia que no depende de un solo proveedor.
 
 ## 1. Usuario de solo lectura en Neon (una sola vez)
 

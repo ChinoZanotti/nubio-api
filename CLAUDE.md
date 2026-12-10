@@ -36,7 +36,7 @@ Lo que hoy funciona para la etapa de prueba y tiene que revisarse antes de llega
 - **Una sola instancia de Render.** Varias cosas viven en la memoria del proceso: los limitadores de pedidos, la fila de alertas, el caché de publicaciones, el tope de búsquedas simultáneas y los intentos de login por cuenta. Con dos instancias, cada una tendría su propia copia: los límites se duplicarían y la fila no sería única. Antes de escalar horizontalmente, moverlas a la base o a un almacén compartido (Redis).
 - **El motor:** unos 155 ms por marca contra las ~9.000 publicaciones en plazo, con la fila de a un trabajo, cediendo el turno para no congelar la API. Un boletín nuevo se compara contra las marcas de TODAS las cuentas, y eso corre en el proceso del importador, no en el servidor: el tiempo crece con la cantidad total de marcas.
 - **Prueba de capacidad** (10/12/2026, `npm run prueba-capacidad`, solo contra la base local; resultados y cómo repetirla en `docs/capacidad.md`): con 300 cuentas de 500 marcas y 30 personas a la vez, una sola instancia alcanza y el motor trabajando no cambia los tiempos de la API (espera máxima de 21 ms por pedido). El boletín diario contra 155.000 marcas: 5 a 9 min y 240 MB (~13,5 µs por par, en línea recta). Lo que crece sin techo son las alertas: ~7 por marca por año, ~380 bytes cada una con índices, y `GET /alertas` trae todas (tarea "Retención de alertas").
-- **La base:** un pool de 10 conexiones, con `acquireConnectionTimeout` de 10 s. Neon está en el plan gratis: 0,5 GB, se suspende tras 5 minutos sin uso (la primera consulta después tarda más) y solo permite volver atrás unas horas.
+- **La base:** un pool de 10 conexiones, con `acquireConnectionTimeout` de 10 s. Neon está en el plan **Launch** desde el 10/12/2026 (pago por uso, sin mínimo; ver "Base de datos: Postgres").
 - **La importación de boletines** se corre a mano desde la PC del desarrollador, todos los días.
 - **Topes por cuenta:** 5.000 marcas y 1.000 en la fila de alertas (`MAX_MARCAS_POR_CUENTA`, `MAX_MARCAS_EN_COLA_POR_CUENTA`). **Por usuario** (frenan a quien hace los pedidos, no miden recursos): 1.000 por importación, 10 importaciones por hora y 200 escrituras pesadas cada 15 minutos. Con el plan para agencias, revisar si las importaciones por hora pasan a ser por cuenta.
 
@@ -47,7 +47,10 @@ Lo que hoy funciona para la etapa de prueba y tiene que revisarse antes de llega
 - dotenv para cargar variables de entorno en desarrollo
 
 ## Base de datos: Postgres
-- Producción: Neon (free tier — 0.5GB, auto-suspende tras 5 min de inactividad).
+- Producción: Neon, proyecto "Nubio", rama `production`, AWS us-east-2 (Ohio). **Plan Launch** desde el 10/12/2026 (antes, el gratis: 6 horas para volver atrás y un tope de horas de cómputo que, al pasarse, suspende la base hasta el mes siguiente). Se paga por uso, sin mínimo: cómputo (US$ 0,106 por hora de CU), espacio (US$ 0,35 por GB al mes) e historial (US$ 0,20 por GB al mes).
+  - **Volver atrás (instant restore): 7 días** (History retention). Si algo rompe datos, se vuelve al minuto anterior; los backups diarios (`docs/backups.md`) cubren lo que pase de 7 días o un problema con Neon.
+  - **Cómputo: 0.25 ↔ 2 CU** (Launch permite 16; el tope en 2 acota el gasto por hora y alcanza: ver `docs/capacidad.md`). Se suspende tras 5 minutos sin uso (la primera consulta después tarda más); se decidió dejarlo así, porque apagarlo cuesta ~US$ 19 por mes fijos. Reevaluar si la demora molesta con más clientes.
+  - **Aviso de gasto** (Billing → Spending notifications): a los US$ 10 en el mes, por correo. Al pasar, el uso era de centavos (0,68 horas de CU y 38 MB en diciembre).
 - Desarrollo local: Postgres local, base `nubio`.
 - La conexión SIEMPRE se arma a partir de `process.env.DATABASE_URL` (nunca hardcodear host/user/password — ya pasamos por ese bug en producción una vez).
 - `db.js` (`crearDb()`) es la ÚNICA configuración de la conexión: la usan `server.js` y los scripts. No armar `knex({...})` a mano en otro lado. También fija el parser de DATE (ver abajo).
