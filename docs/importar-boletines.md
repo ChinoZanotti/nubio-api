@@ -92,6 +92,22 @@ git push
 
 El aviso *"LF will be replaced by CRLF"* es normal: es solo el fin de línea de Windows y el importador lee los dos formatos. El push hace que Render vuelva a deployar el backend, aunque no haya cambios de código.
 
+## 8. Borrar los descargados de Descargas
+
+Ya quedaron en `data\boletines` y en Git: la copia de Descargas sobra y, si queda, en la próxima carga el paso 2 la vuelve a mirar. Borra cada `boletin_marcas_principales_*.csv` solo si su copia en `data\boletines` es idéntica (mismo hash); si no, lo deja y avisa.
+
+```powershell
+Get-ChildItem "$HOME\Downloads\boletin_marcas_principales_*.csv" | ForEach-Object {
+  $destino = "data\boletines\" + ($_.Name -replace '^boletin_marcas_principales_', '')
+  if ((Test-Path $destino) -and (Get-FileHash $_.FullName).Hash -eq (Get-FileHash $destino).Hash) {
+    Remove-Item $_.FullName; "Borrado:  $($_.Name)"
+  }
+  else { "Lo dejo (no está copiado o es distinto): $($_.Name)" }
+}
+```
+
+`Remove-Item` no pasa por la Papelera. Por eso compara antes: un archivo que no se copió (por ejemplo, el paso 2 dijo *"Ya existe"* pero el descargado es otro) queda en Descargas para revisarlo a mano. Si usaste el reporte semanal, borralo también de Descargas una vez importados y commiteados los diarios.
+
 ---
 
 ## Si solo tenés el reporte semanal ("Marcas Recibidas")
