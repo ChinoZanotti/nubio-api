@@ -11,6 +11,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "importar-boletin": "node scripts/importar-boletin.js",
+    "descargar-boletin": "node scripts/descargar-boletin.js",
     "convertir-boletin-semanal": "node scripts/convertir-boletin-semanal.js",
     "recalcular-alertas": "node scripts/recalcular-alertas.js",
     "depurar-alertas": "node scripts/depurar-alertas.js",

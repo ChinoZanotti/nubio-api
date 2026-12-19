@@ -33,6 +33,18 @@ Get-ChildItem "$HOME\Downloads\boletin_marcas_principales_*.csv" | ForEach-Objec
 
 Si los bajaste a otra carpeta, cambiá `$HOME\Downloads`.
 
+### 2 b. Comparar con la API de DINAPI (prueba en paralelo, diciembre de 2026)
+
+Mientras se prueba la descarga automática, después de copiar los bajados a mano, pedí los mismos días a la API (cambiá las fechas; con una sola fecha baja un día):
+
+```powershell
+npm run descargar-boletin -- 2026-12-21 2026-12-22
+```
+
+Como los archivos ya existen, no los toca: los compara. Lo esperable es `igual al CSV que ya estaba` en cada día. Si dice `DIFERENTE` o `ERROR`, guardá lo que imprimió y avisá antes de seguir; el boletín bajado a mano se importa igual. `sin datos` quiere decir que DINAPI todavía no lo publicó en la API.
+
+Sin haberlo bajado a mano, el mismo comando escribe el CSV en `data\boletines` y se sigue desde el paso 3.
+
 ## 3. Ver qué boletines son nuevos
 
 Los nuevos son los que Git todavía no tiene: los que no se commitearon.
