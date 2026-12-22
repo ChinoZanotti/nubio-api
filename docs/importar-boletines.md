@@ -45,6 +45,20 @@ Como los archivos ya existen, no los toca: los compara. Lo esperable es `igual a
 
 Sin haberlo bajado a mano, el mismo comando escribe el CSV en `data\boletines` y se sigue desde el paso 3.
 
+**Si el boletín ya se importó desde la API** (por ejemplo, porque la página de DINAPI no andaba) y después lo bajaste a mano, el paso 2 dice `Ya existe` y no lo copia. Para compararlo, copiá los bajados a una carpeta aparte y apuntá el comando ahí (cambiá las fechas):
+
+```powershell
+$comparar = "$env:TEMP\boletines-a-mano"
+New-Item -ItemType Directory -Force $comparar | Out-Null
+Get-ChildItem "$HOME\Downloads\boletin_marcas_principales_*.csv" | ForEach-Object {
+  Copy-Item $_.FullName (Join-Path $comparar ($_.Name -replace '^boletin_marcas_principales_', ''))
+}
+npm run descargar-boletin -- 2026-12-18 2026-12-21 "--carpeta=$comparar"
+Remove-Item -Recurse $comparar
+```
+
+Se lee igual que arriba. Si en vez de comparar dice `N filas → ...\boletines-a-mano\...`, no encontró ese día en Descargas: lo bajó de la API a la carpeta aparte, que se borra al final. Si todo dice `igual`, no hay nada que importar ni corregir: borrá los de Descargas a mano. El paso 8 no los borra porque no son idénticos byte a byte a los de `data\boletines`. Desde el 22/12/2026 la página de DINAPI genera los CSV con fin de línea de Linux (LF) y el script con el de Windows (CRLF), y a veces el signo cambia de mayúsculas ("TRIDIMENSIONAL" o "Tridimensional"). Ninguna de las dos cosas cambia lo que se guarda: el importador lee los dos fines de línea y guarda el signo como letra (`T`).
+
 ## 3. Ver qué boletines son nuevos
 
 Los nuevos son los que Git todavía no tiene: los que no se commitearon.
