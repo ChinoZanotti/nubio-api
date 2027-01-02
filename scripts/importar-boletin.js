@@ -14,8 +14,13 @@ const COLUMNAS_CSV = 11
 // Claves en minúscula y se busca con toLowerCase(): DINAPI no es constante
 // (el boletín del 2026-11-25 trajo "TRIDIMENSIONAL" en vez de "Tridimensional").
 const SIGNO_POR_NOMBRE = { mixta: 'M', denominativa: 'D', figurativa: 'F', tridimensional: 'T', sonora: 'S' }
-// DINAPI usa UK para el Reino Unido; el código ISO (y el de Nubio) es GB
-const PAIS_ISO = { UK: 'GB' }
+// Códigos que DINAPI usa y que no están en ISO 3166-1 (ni en Nubio):
+// - UK: el Reino Unido; el código ISO es GB.
+// - AN: las Antillas Neerlandesas, que se disolvieron en 2010 y salieron de
+//   ISO. Aparece en renovaciones de registros viejos (boletín del 2026-12-30,
+//   Viacom Overseas Holdings C.V.). Va a CW (Curazao), donde tenían sede casi
+//   todas esas sociedades; podría ser SX o BQ, pero el boletín no lo dice.
+const PAIS_ISO = { UK: 'GB', AN: 'CW' }
 
 // Denominación y Solicitante vienen URL-encoded ("CAF%C3%89" = "CAFÉ").
 // Agente NO: si tiene coma viene entre comillas ("Ramirez Gonzalez, Sergio"),
