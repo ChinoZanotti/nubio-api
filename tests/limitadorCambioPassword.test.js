@@ -13,7 +13,7 @@ const { limitadorCambioPassword } = await import('../middleware/rateLimit.js')
 // Base falsa: el usuario 7 existe con token_version 0 (los tokens de abajo no
 // llevan "tv", que se lee como 0).
 const dbFalsa = () => ({ select() { return this }, join() { return this }, where() { return this }, first: async () => ({ token_version: 0, cuenta_id: 1, cuenta_estado: 'activa' }) })
-const requireAuth = crearRequireAuth(dbFalsa)
+const requireAuth = crearRequireAuth(dbFalsa, { alAcceder: () => {} })
 
 const app = express()
 app.use(express.json())

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { verificarToken } from '../utils/token.js'
 import { sesionVigente } from '../utils/versionToken.js'
 import { MENSAJE_CUENTA_SUSPENDIDA, CODIGO_CUENTA_SUSPENDIDA } from '../services/cuentas.js'
+import { registrarAcceso } from '../utils/ultimoAcceso.js'
 
 // Middleware: corre ANTES del controlador. Si el pedido trae un token válido
 // en el header "Authorization: Bearer <token>", deja el id del usuario en
@@ -16,7 +17,9 @@ import { MENSAJE_CUENTA_SUSPENDIDA, CODIGO_CUENTA_SUSPENDIDA } from '../services
 // versión del token siga vigente (utils/versionToken.js): si la persona cambió
 // la contraseña después de que se emitió, el token ya no vale. En server.js:
 //   const requireAuth = crearRequireAuth(db)
-export function crearRequireAuth(db) {
+// `alAcceder(db, userId)` anota el último acceso (utils/ultimoAcceso.js); los
+// tests pasan la suya.
+export function crearRequireAuth(db, { alAcceder = registrarAcceso } = {}) {
     return async function requireAuth(req, res, next) {
         const [tipo, token] = (req.headers.authorization ?? '').split(' ')
         const datos = tipo === 'Bearer' && token ? verificarToken(token) : null
@@ -56,6 +59,15 @@ export function crearRequireAuth(db) {
         // log, no serviría para entrar). Lo usan los limitadores que tienen que
         // contar por sesión y no por usuario (ver limitadorCambioPassword).
         req.sesionId = createHash('sha256').update(token).digest('base64url').slice(0, 16)
+        // Último acceso (panel comercial, sql/019): sin await, no demora el
+        // pedido. registrarAcceso nunca falla, pero se blinda igual (Case, B1):
+        // un rechazo sin atrapar tira el proceso (server.js) y un error
+        // síncrono daría 500 en todos los pedidos con sesión.
+        try {
+            Promise.resolve(alAcceder(db, datos.userId)).catch(() => {})
+        } catch {
+            // nunca frena el pedido
+        }
         next()
     }
 }

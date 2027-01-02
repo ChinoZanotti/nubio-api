@@ -41,6 +41,16 @@ function errorDeValidacion(res, errores) {
 
 // El último link sin usar ni reemplazar de un usuario (puede estar vencido:
 // la pantalla distingue "falta crear la contraseña" de "el link venció").
+// Desde cuándo se registra el último acceso (sql/019): el primer día anotado
+// en toda la base, es decir, el día del deploy (el estudio entra a diario). Se
+// calcula y no se escribe a mano (Case, B4): nadie tiene que acordarse de
+// cambiar una fecha. Si ese día no entró nadie, queda uno después: el filtro
+// "sin entrar" del panel se vuelve más prudente, nunca acusa de más.
+// null mientras no haya ninguno.
+async function registroAccesoDesde(db) {
+    return (await db('users').min('ultimo_acceso as desde').first()).desde ?? null
+}
+
 const ULTIMO_LINK = 'SELECT id, vence_at FROM activaciones_usuario WHERE user_id = u.id AND usada_at IS NULL AND revocada_at IS NULL ORDER BY id DESC LIMIT 1'
 
 // GET /admin/cuentas: todas (son cientos, no miles): la pantalla filtra y
@@ -54,17 +64,23 @@ export async function handleListarCuentas(req, res, db) {
             .joinRaw('LEFT JOIN LATERAL (SELECT id, email FROM users WHERE cuenta_id = c.id ORDER BY id LIMIT 1) AS u ON true')
             .joinRaw(`LEFT JOIN LATERAL (${ULTIMO_LINK}) AS al ON true`)
             .joinRaw('LEFT JOIN LATERAL (SELECT max(hasta) AS pagado_hasta FROM pagos_cuenta WHERE cuenta_id = c.id AND anulado_at IS NULL) AS pg ON true')
+            // Último acceso (sql/019): el más reciente de los usuarios de la cuenta
+            .joinRaw('LEFT JOIN LATERAL (SELECT max(ultimo_acceso) AS ultimo_acceso FROM users WHERE cuenta_id = c.id) AS ua ON true')
             .select(
                 'c.id', 'c.nombre', 'c.estado', 'c.estado_desde', 'c.plan', 'c.created_at',
                 'f.nombre_completo', 'f.telefono', 'f.modalidad', 'f.medio_pago', 'f.monto_mensual', 'f.fecha_ingreso', 'f.dia_pago',
-                'u.email', 'al.vence_at as link_vence', 'pg.pagado_hasta',
+                'u.email', 'al.vence_at as link_vence', 'pg.pagado_hasta', 'ua.ultimo_acceso',
                 db.raw('EXISTS (SELECT 1 FROM login l WHERE l.email = u.email) AS activado'),
             )
             .orderBy('c.nombre')
             .limit(5000)
         const hoy = hoyEnParaguay()
+        // En cada fila y no en un objeto aparte: la respuesta sigue siendo una
+        // lista, como la espera el panel anterior (pestañas abiertas en el deploy)
+        const desde = await registroAccesoDesde(db)
         res.json(filas.map((c) => ({
             ...c,
+            registro_acceso_desde: desde,
             cuota: estadoCuota({ pagadoHasta: c.pagado_hasta, modalidad: c.modalidad, suspendida: c.estado === 'suspendida' }, hoy).estado,
         })))
     } catch (err) {
@@ -84,6 +100,8 @@ export async function handleVerCuenta(req, res, db) {
             .first(...CAMPOS_FACTURACION, 'version', 'updated_at')
         const usuario = await db('users').where({ cuenta_id: id }).orderBy('id').first('id', 'email')
         const activado = usuario ? Boolean(await db('login').where({ email: usuario.email }).first('id')) : false
+        // Último acceso (sql/019): el más reciente de los usuarios de la cuenta
+        const { ultimo_acceso: ultimoAcceso } = await db('users').where({ cuenta_id: id }).max('ultimo_acceso as ultimo_acceso').first()
         // El último link sin usar ni reemplazar (puede estar vencido)
         const linkPendiente = usuario ? await db('activaciones_usuario').where({ user_id: usuario.id }).whereNull('usada_at')
             .whereNull('revocada_at').orderBy('id', 'desc').first('id', 'vence_at') : null
@@ -111,6 +129,8 @@ export async function handleVerCuenta(req, res, db) {
             ...cuenta,
             facturacion: facturacion ?? null,
             usuario: usuario ? { email: usuario.email, activado, link_vence: linkPendiente?.vence_at ?? null, link_ips: linkIps } : null,
+            ultimo_acceso: ultimoAcceso ?? null,
+            registro_acceso_desde: await registroAccesoDesde(db),
             notas,
             cuota,
             pagos,

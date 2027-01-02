@@ -11,7 +11,7 @@ const { limitadorGeneral, limitadorUsuario } = await import('../middleware/rateL
 // y, en las rutas con datos, requireAuth + limitador por usuario.
 // Base falsa: cualquier usuario existe con token_version 0.
 const dbFalsa = () => ({ select() { return this }, join() { return this }, where() { return this }, first: async () => ({ token_version: 0, cuenta_id: 1, cuenta_estado: 'activa' }) })
-const conSesion = [crearRequireAuth(dbFalsa), limitadorUsuario]
+const conSesion = [crearRequireAuth(dbFalsa, { alAcceder: () => {} }), limitadorUsuario]
 
 const app = express()
 app.use(limitadorGeneral)

@@ -63,7 +63,9 @@ let versiones
 let cuentas
 let estado
 let consultas
+let accesos // userIds que requireAuth mandó a anotar el último acceso
 beforeEach(() => {
+    accesos = []
     reiniciarVersiones()
     versiones = new Map([[7, 0]])
     cuentas = new Map([[7, 3]])
@@ -81,7 +83,7 @@ const dbFalsa = () => ({
             : undefined)
     },
 })
-const requireAuth = crearRequireAuth((tabla) => dbFalsa(tabla))
+const requireAuth = crearRequireAuth((tabla) => dbFalsa(tabla), { alAcceder: (db, userId) => { accesos.push(userId) } })
 
 // Simula req/res de Express para probar el middleware sin levantar el servidor.
 async function correrMiddleware(authorization) {
@@ -100,6 +102,7 @@ test('requireAuth deja pasar con token válido y pone req.userId y la cuenta de 
     assert.equal(siguio, true)
     assert.equal(req.userId, 7)
     assert.equal(req.cuentaId, 3)
+    assert.deepEqual(accesos, [7], 'anota el último acceso del usuario')
 })
 
 test('requireAuth corta con 401 y el código de suspendida si la cuenta está suspendida', async () => {
@@ -108,6 +111,7 @@ test('requireAuth corta con 401 y el código de suspendida si la cuenta está su
     assert.equal(siguio, false)
     assert.equal(res.codigo, 401)
     assert.equal(res.cuerpo.codigo, 'cuenta_suspendida')
+    assert.deepEqual(accesos, [], 'una cuenta suspendida no cuenta como acceso')
 })
 
 test('requireAuth: un estado que no sea "activa" (o que falte) no pasa', async () => {
@@ -151,6 +155,7 @@ test('requireAuth corta con 401 sin token o con token inválido', async () => {
         assert.equal(siguio, false)
         assert.equal(res.codigo, 401)
     }
+    assert.deepEqual(accesos, [], 'un token inválido no cuenta como acceso')
 })
 
 test('requireAuth rechaza un token de una versión anterior (contraseña cambiada)', async () => {
@@ -217,4 +222,16 @@ test('un token del entorno de prueba no sirve en producción, ni al revés (mism
         if (antes === undefined) delete process.env.ENTORNO
         else process.env.ENTORNO = antes
     }
+})
+
+test('requireAuth: si anotar el último acceso tira o rechaza, el pedido pasa igual (Case, B1)', async () => {
+    for (const alAcceder of [() => { throw new Error('síncrono') }, () => Promise.reject(new Error('rechazo'))]) {
+        const mw = crearRequireAuth((tabla) => dbFalsa(tabla), { alAcceder })
+        const req = { headers: { authorization: `Bearer ${firmarToken(7, 0)}` } }
+        let siguio = false
+        await mw(req, { status() { return this }, json() { return this } }, () => { siguio = true })
+        assert.equal(siguio, true)
+    }
+    // Deja correr el .catch del rechazo: si no estuviera, node --test lo marcaría
+    await new Promise((ok) => setImmediate(ok))
 })
